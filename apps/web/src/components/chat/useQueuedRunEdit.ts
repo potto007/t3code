@@ -36,6 +36,7 @@ import {
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { Atom } from "effect/reactivity";
 import { useEffect, type RefObject } from "react";
+import { saveVoiceCaption } from "../../speech/voiceCaptions";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
   composerDraftHasUserContent,
@@ -164,6 +165,7 @@ async function submitQueuedRunEdit(input: {
     const uploaded = getUploadedAttachments({ environmentId, images: files });
     if (uploaded === null)
       throw new Error((await getMessages())(msg("Retry or remove failed uploads before saving.")));
+    for (const file of files) saveVoiceCaption(environmentId, file);
     return uploaded;
   };
   try {

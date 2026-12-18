@@ -4,13 +4,19 @@ Dictate into the composer, citation comments, diff/file annotations, PR comments
 
 ## Send a recording
 
-Turn on **Settings → Voice → Raw audio** on this device to record a message for a model that accepts audio. Press **Send** while recording to stop and send in one step. To review the recording first, press **Stop**. You can remove it or keep typing. When you send, your text and recording go together in one message. The recording skips transcription and transcript cleanup. Once sent, it stays in the thread for playback.
+Turn on **Settings → Voice → Raw audio** on this device to record a message for a model that accepts audio. Press **Send** while recording to stop and send in one step. To review the recording first, press **Stop**. You can remove it or keep typing. When you send, your text and recording go together in one message. Once sent, the recording stays in the thread for playback.
 
 Dictation is the default. It still applies to other editors and models that don’t advertise audio support. You can also attach an existing `.wav` file.
 
 - Codex sends audio to models that advertise audio input.
 - [Antigravity](./providers-antigravity.md#skills-and-attachments) supports WAV and other audio formats up to 20 MiB per file.
 - [ACP Registry and local ACP agents](./providers-acp.md) that advertise audio prompts receive up to 10 MiB of WAV audio per message. Other files remain available by path.
+
+### Read a transcript below a recording
+
+On web or desktop, choose a **Transcribe with** destination on this computer and download the selected model if needed. Turn on **Raw audio** and **Transcribe raw audio locally**. New recordings are transcribed in the background. Sending never waits for the caption. Use **Show more** to expand a long transcript or **Copy transcript** to copy the full text.
+
+Captions stay in the browser or desktop profile that sent the recording. They survive reopening the thread but do not sync to other devices or go to the agent. Captions skip transcript cleanup and never use a cloud provider or a remote dictation host. If transcription is unavailable, the recording still sends.
 
 ## Choose where audio goes
 

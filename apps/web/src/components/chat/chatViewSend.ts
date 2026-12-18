@@ -16,6 +16,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { saveVoiceCaption } from "../../speech/voiceCaptions";
 import { readLocalApi } from "../../localApi";
 import {
   getUploadedAttachments,
@@ -504,6 +505,7 @@ export function prepareTurnAttachments(input: {
   const { environmentId, usesAttachmentUploads, draftTarget } = input;
   return Promise.all(
     input.attachments.map(async (attachment) => {
+      if (attachment.type === "file") saveVoiceCaption(environmentId, attachment);
       const m = await getMessages();
       if (usesAttachmentUploads) {
         await refreshExpiredAttachmentUploads({

@@ -1,5 +1,7 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+import { VoiceCaption } from "./VoiceCaption";
+import { voiceCaptionKey } from "../../speech/voiceCaptions";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -26,7 +28,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
-import { memo, use, useState, type ReactNode } from "react";
+import { Fragment, memo, use, useState, type ReactNode } from "react";
 import {
   createMessageAttachmentPreviewProjector,
   selectMessageImageResources,
@@ -1228,28 +1230,53 @@ function UserTimelineRow({
             >
               {!mediaAboveText && mediaBlock}
               {userAudio.length > 0 ? (
-                <div className={cn("flex max-w-full flex-col gap-1", !audioOnly && "mb-2")}>
-                  {userAudio.map((file) => (
-                    <InlineAudioPreview
-                      key={file.id}
-                      name={file.name}
-                      voiceDuration={voiceMessageDuration(file)}
-                      variant={audioOnly ? "bubble" : "chip"}
-                      environmentId={ctx.activeThreadEnvironmentId}
-                      resource={
-                        file.downloadable === false
-                          ? undefined
-                          : {
-                              _tag: "attachment",
-                              attachmentId: file.id,
-                              fileName: file.name,
-                              mimeType: file.mimeType,
-                              disposition: "inline",
-                            }
-                      }
-                      onOpen={file.downloadable === false ? undefined : () => ctx.onFileOpen(file)}
-                    />
-                  ))}
+                <div
+                  className={cn("flex max-w-full flex-col gap-1", audioOnly ? "items-end" : "mb-2")}
+                >
+                  {userAudio.map((file) => {
+                    const duration = voiceMessageDuration(file);
+                    const record =
+                      duration === null
+                        ? undefined
+                        : resolvedContext.records.find(
+                            (item) =>
+                              item.kind === "file" &&
+                              "attachmentId" in item &&
+                              item.attachmentId === file.id,
+                          );
+                    return (
+                      <Fragment key={file.id}>
+                        <InlineAudioPreview
+                          name={file.name}
+                          voiceDuration={duration}
+                          variant={audioOnly ? "bubble" : "chip"}
+                          environmentId={ctx.activeThreadEnvironmentId}
+                          resource={
+                            file.downloadable === false
+                              ? undefined
+                              : {
+                                  _tag: "attachment",
+                                  attachmentId: file.id,
+                                  fileName: file.name,
+                                  mimeType: file.mimeType,
+                                  disposition: "inline",
+                                }
+                          }
+                          onOpen={
+                            file.downloadable === false ? undefined : () => ctx.onFileOpen(file)
+                          }
+                        />
+                        {record && (
+                          <VoiceCaption
+                            captionKey={voiceCaptionKey(
+                              ctx.activeThreadEnvironmentId,
+                              record.contextId,
+                            )}
+                          />
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </div>
               ) : null}
               {fileCardsOnly ? (

@@ -38,10 +38,12 @@ import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
+import { queueVoiceCaption } from "./voiceCaptions";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import {
   bindAudioGrant,
+  readCaptionGrant,
   chooseAudioDestination,
   useAudioChoice,
   useRawAudioChoice,
@@ -101,7 +103,7 @@ export type VoiceInputPersistentDraft = {
 type HookInput = {
   /** Model support gates starting a recording. The same draft can still finish it after a switch. */
   readonly acceptsAudio?: boolean;
-  readonly attachAudio?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | undefined;
+  readonly attachAudio?: ((wav: Uint8Array<ArrayBuffer>) => Promise<File>) | undefined;
   /** The draft's own environment. Optional transcript cleanup runs there, never on the audio destination. */
   readonly environmentId: EnvironmentId;
   /** The draft's project: its vocabulary on that environment and its name become recognition hints. */
@@ -174,7 +176,14 @@ export function useVoiceTranscriptionDestination() {
     environment?.serverConfig?.environment.capabilities[
       provider ? "cloudVoiceTranscription" : "voiceTranscription"
     ] === true;
+  const localTranscriber =
+    device && appleSpeechAvailable
+      ? ("apple" as const)
+      : clientHost && !provider && supported && canDictate
+        ? connection
+        : null;
   return {
+    ...(localTranscriber ? { localTranscriber } : {}),
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
     ...(hydrated && choice === null && primaryIsClientHost && primaryTranscribes
       ? { localDefaultEnvironmentId: primaryEnvironmentId }
@@ -402,6 +411,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.
     const startContext = readContext();
+    const captionGrant = rawAudio ? readCaptionGrant() : null;
+    const transcriber = destination.localTranscriber;
     const persistent = latestRef.current.input.persistentDraft ?? null;
     // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
@@ -419,7 +430,16 @@ export function useEnvironmentSpeechInput(input: HookInput) {
                 ...translatableMessage(msg("This draft is no longer available.")),
               });
             }
-            await current.attachAudio(encodeSpeechWav(samples));
+            const file = await current.attachAudio(encodeSpeechWav(samples));
+            if (transcriber && grantId && captionGrant && !signal.aborted) {
+              queueVoiceCaption(file, {
+                transcriber,
+                grantId,
+                captionGrant,
+                samples,
+                context: startContext,
+              });
+            }
           }
         : null,
       label: latestRef.current.input.label ?? null,

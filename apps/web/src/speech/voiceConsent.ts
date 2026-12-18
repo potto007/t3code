@@ -121,3 +121,15 @@ export function readCleanupGrant() {
 export function chooseTranscriptCleanup(enabled: boolean) {
   writeLocalStorageValue(CLEANUP_KEY, enabled ? randomUUID() : null, null, CleanupGrant);
 }
+
+const CAPTIONS_KEY = "t3code:voice-caption-grant:v1";
+const CaptionGrant = Schema.NullOr(Schema.String);
+
+export function useVoiceCaptions() {
+  const [grant, setGrant] = useLocalStorage(CAPTIONS_KEY, null, CaptionGrant);
+  return [grant !== null, (enabled: boolean) => setGrant(enabled ? randomUUID() : null)] as const;
+}
+
+export function readCaptionGrant() {
+  return readLocalStorageValue(CAPTIONS_KEY, null, CaptionGrant);
+}

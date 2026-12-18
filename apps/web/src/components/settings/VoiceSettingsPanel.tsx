@@ -82,6 +82,7 @@ import {
   chooseTranscriptCleanup,
   useCleanupGrant,
   useRawAudioChoice,
+  useVoiceCaptions,
 } from "../../speech/voiceConsent";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
@@ -1405,6 +1406,7 @@ function TranscriptionTest(props: {
 
 export function VoiceSettingsPanel() {
   const [rawAudio, setRawAudio] = useRawAudioChoice();
+  const [captions, setCaptions] = useVoiceCaptions();
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -1511,6 +1513,7 @@ export function VoiceSettingsPanel() {
     (environment) => environment.environmentId === destination.localDefaultEnvironmentId,
   );
   const model = prepared && modelStatus?.supported ? modelStatus : null;
+  const canCaption = Boolean(destination.localTranscriber || localDefaultPrepared);
   const advancedTargetIds = [
     "voice-input",
     "voice-microphone",
@@ -1819,12 +1822,38 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("voice-raw-audio")}
           devicePreference
-          description={gt`Attach a recording instead of transcribing it when the model supports audio.`}
+          description={gt`Send the original recording to models that support audio.`}
           control={
             <Switch
               aria-label={gt`Raw audio`}
               checked={rawAudio === true}
               onCheckedChange={setRawAudio}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("voice-local-captions")}
+          devicePreference
+          description={
+            !canCaption
+              ? gt`Choose a dictation model on this device to caption raw audio.`
+              : model?.state === "missing-model"
+                ? gt`Download the selected model to caption raw audio.`
+                : gt`Show a transcript below each new raw audio message. Captions stay on this device and aren’t sent to the agent.`
+          }
+          control={
+            <Switch
+              aria-label={gt`Transcribe raw audio locally`}
+              checked={captions}
+              disabled={!captions && !canCaption}
+              onCheckedChange={(enabled) => {
+                if (enabled && destination.localDefaultEnvironmentId)
+                  chooseAudioDestination({
+                    kind: "environment",
+                    environmentId: destination.localDefaultEnvironmentId,
+                  });
+                setCaptions(enabled);
+              }}
             />
           }
         />

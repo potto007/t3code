@@ -16,6 +16,8 @@ import {
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
+import { VoiceCaption } from "../components/chat/VoiceCaption";
+import { saveVoiceCaption, voiceCaptionKey } from "./voiceCaptions";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
@@ -51,6 +53,7 @@ const mocks = vi.hoisted(() => ({
   microphoneRequests: [] as string[],
   transcribeCalls: [] as string[],
   cleanupCalls: [] as string[],
+  caption: vi.fn<() => Promise<string>>(),
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
@@ -79,7 +82,9 @@ vi.mock("../state/session", () => ({
     return Option.some(prepared);
   },
 }));
-vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
+vi.mock("../state/clientHostEnvironment", () => ({
+  useIsClientHostEnvironment: (id: string | null) => id === "local",
+}));
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
   useEnvironment: (environmentId: string | null) =>
@@ -123,6 +128,11 @@ vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromi
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
 vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/voice-input")>()),
+  transcribeEnvironmentPcm: (prepared: PreparedConnection) =>
+    Effect.promise(async () => {
+      mocks.transcribeCalls.push(prepared.environmentId);
+      return { text: await mocks.caption() };
+    }),
   getEnvironmentSpeechStatus: (prepared: PreparedConnection) =>
     Effect.sync(() => {
       mocks.statusRequests.push(prepared.environmentId);
@@ -681,6 +691,50 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("sends raw audio before its local caption finishes and never captions on a remote host", async () => {
+  setup({ destination: "local" });
+  mocks.connected.add("local");
+  mocks.voiceCapable.add("local");
+  mocks.canDictate.add("local");
+  const caption = Promise.withResolvers<string>();
+  mocks.caption.mockReturnValueOnce(caption.promise);
+  const file = new File([], "Voice.wav");
+  mocks.committed.mockResolvedValue(file);
+  const send = vi.fn();
+  localStorage.setItem("t3code:voice-raw-audio:v1", "true");
+  localStorage.setItem("t3code:voice-caption-grant:v1", JSON.stringify("enabled"));
+  using _fetch = stubGlobal("fetch", async () => new Response(new Float32Array(160).buffer));
+  try {
+    await using screen = await render(<Probe acceptsAudio />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.submitAfterDictation(send));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(""));
+    expect(mocks.transcribeCalls).toEqual(["local"]);
+    expect(mocks.committed).toHaveBeenCalledWith(expect.any(Uint8Array));
+    saveVoiceCaption(THREAD_ENV, { id: "local-recording", file });
+    await screen.rerender(
+      <>
+        <Probe acceptsAudio />
+        <VoiceCaption captionKey={voiceCaptionKey(THREAD_ENV, "file_local-recording")} />
+      </>,
+    );
+    caption.resolve("A local transcript");
+    await expect.element(page.getByText("A local transcript")).toBeVisible();
+    expect(mocks.cleanupCalls).toEqual([]);
+    setDestination("env-b");
+    await screen.rerender(<Probe acceptsAudio />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+    expect(mocks.committed).toHaveBeenCalledTimes(2);
+    expect(mocks.transcribeCalls).toEqual(["local"]);
+  } finally {
+    caption.resolve("");
+    mocks.committed.mockReset();
+    localStorage.removeItem("t3code:voice-raw-audio:v1");
+    localStorage.removeItem("t3code:voice-caption-grant:v1");
+  }
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

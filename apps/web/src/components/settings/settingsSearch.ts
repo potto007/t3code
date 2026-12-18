@@ -790,9 +790,13 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "voice-raw-audio",
     title: msg("Raw audio"),
     to: "/settings/voice",
-    searchTerms: [
-      msg("Attach a recording instead of transcribing it when the model supports audio."),
-    ],
+    searchTerms: [msg("Send the original recording to models that support audio.")],
+  },
+  {
+    id: "voice-local-captions",
+    title: msg("Transcribe raw audio locally"),
+    to: "/settings/voice",
+    searchTerms: [msg("Captions"), msg("Transcript")],
   },
   {
     id: "speech-models",
