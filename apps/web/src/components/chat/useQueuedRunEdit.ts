@@ -28,6 +28,7 @@ import {
   type ThreadContextRecord,
   type ThreadId,
 } from "@t3tools/contracts";
+import { saveVoiceCaption } from "../../speech/voiceCaptions";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   restoreAttachmentOnlyBootstrapPrompt,
@@ -36,7 +37,6 @@ import {
 import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { Atom } from "effect/reactivity";
 import { useEffect, type RefObject } from "react";
-import { saveVoiceCaption } from "../../speech/voiceCaptions";
 import { useAssetUrls } from "../../assets/assetUrls";
 import {
   composerDraftHasUserContent,
