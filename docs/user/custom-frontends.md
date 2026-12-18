@@ -4,6 +4,27 @@ Try an agent’s UI changes in your everyday T3 Code window, or use a build of y
 
 > **Only use code you trust.** A custom frontend runs with your desktop permissions. It can read conversations, access connected environments and run commands. That includes changes made later by agents and other contributors. Use custom frontends at your own risk. See the [limits on T3 Tools’ liability](https://t3.codes/terms-of-service#liability).
 
+## Try local captions in this fork
+
+This unofficial frontend adds [local transcripts for sent voice messages](./voice-input.md) to T3 Code Nightly. It leaves the installed app, server and updater in place. The build has been tested on Linux. macOS and Windows support is experimental.
+
+Install [Vite+](https://viteplus.dev/guide/) and Git. The build also uses curl, tar and a headless Chromium download. On Windows, use a short checkout path. From a terminal, run the following once.
+
+```sh
+git clone -c core.longpaths=true --single-branch --branch feat/local-voice-captions https://github.com/potto007/t3code.git t3code-captions
+cd t3code-captions
+vp i --frozen-lockfile --ignore-scripts
+vp run t3-captions
+```
+
+The command reads the Nightly version from a standard desktop installation, downloads the matching upstream release source, applies the captions patch and checks that the built UI starts. If detection fails, copy the exact version from **About T3 Code** and use `vp run t3-captions --nightly 0.1.17-nightly.20261218.6418`, replacing the example version with yours.
+
+Save your draft. Open **View → Use Custom Frontend…**, paste the printed folder path and choose **Trust and Use** if you trust the code. Under **Settings → Voice**, select a local dictation model, then enable **Raw audio** and **Transcribe raw audio locally**. Captions apply to new recordings on this device.
+
+After each Nightly update, run `vp run t3-captions` again from the checkout. Keep the same folder selected. No dev server or scheduled job is needed. Use `--rebuild` to force a fresh build of the same version. If a newer release conflicts with the patch, the last working build stays in place. Choose **View → Restore Bundled Frontend** to use the stock UI.
+
+If you previously cloned with `--depth 1`, run `git fetch --unshallow` and `git pull --ff-only` first. The command needs the caption commits in your local history.
+
 ## Watch your agent’s edits live
 
 If your agent is editing T3 Code on the same machine as your desktop app, paste this into its thread.
