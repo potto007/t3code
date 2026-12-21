@@ -1,3 +1,9 @@
+> **Voice captions for T3 Code Nightly** · [Setup and updates](./docs/user/install-voice-captions.md) · [How captions work](./docs/user/voice-input.md)
+>
+> Paste this into your coding agent on the desktop that runs Nightly.
+>
+> Set up voice captions for my installed T3 Code Nightly from https://github.com/potto007/t3code/tree/feat/local-voice-captions. Follow docs/user/install-voice-captions.md, use the paired phone build if supported, and leave my running app open.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
