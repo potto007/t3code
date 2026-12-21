@@ -45,7 +45,12 @@ const make = Effect.gen(function* () {
       for (const row of batch.captions) {
         const thread = next.get(row.threadId);
         const existing = thread?.get(row.messageId) ?? [];
-        if (existing.some((c) => c.recordingId === row.recordingId && c.text === row.text))
+        if (
+          existing.some(
+            (c) =>
+              c.recordingId === row.recordingId && c.text === row.text && c.label === row.label,
+          )
+        )
           continue;
         const captions = [...existing.filter((c) => c.recordingId !== row.recordingId), row];
         next.set(row.threadId, new Map(thread).set(row.messageId, captions));
@@ -72,7 +77,11 @@ type UserContent = Pick<
   "text" | "attachments" | "context" | "createdBy"
 >;
 
-function captionedText(message: UserContent, captions: readonly Caption[] | undefined) {
+function captionedText(
+  message: UserContent,
+  captions: readonly Caption[] | undefined,
+  mode: "display" | "search",
+) {
   if (!captions?.length || message.createdBy !== "user" || message.context?.guest)
     return message.text;
   const lines = [message.text];
@@ -82,22 +91,28 @@ function captionedText(message: UserContent, captions: readonly Caption[] | unde
       (item) => item.kind === "file" && "attachmentId" in item && item.attachmentId === file.id,
     );
     const caption = captions.find((c) => c.recordingId === (record?.contextId ?? file.id));
-    if (caption) lines.push(caption.text);
+    if (caption) {
+      if (mode === "display") lines.push("**" + caption.label + "**");
+      lines.push(caption.text);
+    }
   }
   return lines.filter(Boolean).join("\n\n");
 }
 
 // Decorate copies only at the mobile transport boundary. Never change a stored or replayed event.
-export function present(thread: ThreadCaptions | undefined) {
+export function present(
+  thread: ThreadCaptions | undefined,
+  mode: "display" | "search" = "display",
+) {
   const message = (m: OrchestrationV2ConversationMessage) => {
     if (!thread || m.role !== "user") return m;
-    const text = captionedText(m, thread.get(m.id));
+    const text = captionedText(m, thread.get(m.id), mode);
     return text === m.text ? m : { ...m, text };
   };
   const item = (value: OrchestrationV2TurnItem): OrchestrationV2TurnItem => {
     if (!thread || value.type !== "user_message" || value.textOmitted || value.status === "pending")
       return value;
-    const text = captionedText(value, thread.get(value.messageId));
+    const text = captionedText(value, thread.get(value.messageId), mode);
     return text === value.text ? value : { ...value, text };
   };
   const projection = (value: OrchestrationV2ThreadProjection): OrchestrationV2ThreadProjection => {

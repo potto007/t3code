@@ -782,9 +782,10 @@ export const make = Effect.gen(function* () {
         const rows: Array<typeof SearchRow.Type> = [...hits];
         for (const { message, projectId, createdAt } of yield* captionRows({ ids })) {
           if (input.projectIds && !input.projectIds.includes(projectId)) continue;
-          const shown = MobileVoiceCaptions.present(captions.get(message.threadId)).message(
-            message,
-          );
+          const shown = MobileVoiceCaptions.present(
+            captions.get(message.threadId),
+            "search",
+          ).message(message);
           if (shown === message) continue;
           const previous = rows.findIndex(
             (hit) => hit.threadId === message.threadId && hit.messageId === message.id,

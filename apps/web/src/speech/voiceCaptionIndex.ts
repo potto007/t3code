@@ -1,5 +1,6 @@
 import { EnvironmentId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
 import { useEffect } from "react";
 import { create } from "zustand";
 
@@ -89,6 +90,11 @@ export function useCaptionIndex(enabled: boolean) {
 
 function textOf(value: SavedCaption | undefined) {
   return typeof value === "string" ? value : value?.text;
+}
+
+export function useVoiceCaptionLabel() {
+  const gt = useGT();
+  return gt`Transcript · Not in model context`;
 }
 
 export function useCaptionText(key: string) {

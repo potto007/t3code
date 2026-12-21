@@ -522,7 +522,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
       Effect.gen(function* () {
         const cached = yield* RcRef.get(findCaches);
         const captions = (yield* MobileVoiceCaptions.SearchCaptions)?.get(input.threadId);
-        const display = captions ? MobileVoiceCaptions.present(captions) : undefined;
+        const display = captions ? MobileVoiceCaptions.present(captions, "search") : undefined;
         const {
           scans,
           rendered: renderedSnapshot,

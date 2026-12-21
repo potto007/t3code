@@ -1,6 +1,6 @@
 import { publishVoiceCaptions } from "@t3tools/client-runtime/voice-input";
 import { AuthOrchestrationOperateScope, type VoiceCaptionBatch } from "@t3tools/contracts";
-import { followCaptionIndex } from "./voiceCaptionIndex";
+import { followCaptionIndex, useVoiceCaptionLabel } from "./voiceCaptionIndex";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -186,6 +186,7 @@ export function useThreadVoiceCaptions(
 function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
   const [enabled] = useVoiceCaptions();
   const host = useIsClientHostEnvironment(environmentId);
+  const label = useVoiceCaptionLabel();
   const supported =
     useEnvironment(environmentId)?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
   const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -244,7 +245,7 @@ function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
           const { messageId, threadId, recordingId, text } = row;
           if (known.get(recordingId) === text) continue;
           known.set(recordingId, text);
-          pending.set(recordingId, { messageId, threadId, recordingId, text });
+          pending.set(recordingId, { messageId, threadId, recordingId, text, label });
         }
       }
       void flush();
@@ -254,7 +255,7 @@ function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [allowed, connection, enabled, environmentId, host, supported]);
+  }, [allowed, connection, enabled, environmentId, host, label, supported]);
 }
 
 export function IncomingVoiceCaptions({ active }: { active: ScopedThreadRef | null }) {

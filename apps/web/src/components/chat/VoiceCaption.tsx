@@ -1,8 +1,9 @@
+import { EyeOffIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { useCaptionText } from "../../speech/voiceCaptionIndex";
+import { useCaptionText, useVoiceCaptionLabel } from "../../speech/voiceCaptionIndex";
 import { findRevealRef } from "./markdownFindContext";
 import { Button } from "../ui/button";
 import { MessageCopyButton } from "./MessageCopyButton";
@@ -14,6 +15,7 @@ export function VoiceCaption({ captionKey }: { captionKey: string }) {
 
 function CaptionText({ text }: { text: string }) {
   const gt = useGT();
+  const label = useVoiceCaptionLabel();
   const [expanded, setExpanded] = useState(false);
   const [long, setLong] = useState(false);
   const paragraph = useRef<HTMLParagraphElement>(null);
@@ -30,6 +32,13 @@ function CaptionText({ text }: { text: string }) {
         ref={findRevealRef(() => setExpanded(true))}
         data-thread-find-fold={expanded ? undefined : ""}
       >
+        <div
+          data-thread-find-ignore
+          className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+        >
+          <EyeOffIcon aria-hidden className="size-3.5 shrink-0" />
+          {label}
+        </div>
         <p
           ref={paragraph}
           dir="auto"

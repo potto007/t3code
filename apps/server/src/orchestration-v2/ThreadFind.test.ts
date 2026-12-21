@@ -270,13 +270,25 @@ describe("V2 thread find", () => {
         threadId,
         messageId: voice.messageId,
         recordingId: "voice_file",
+        label: "Transcript · Not in model context",
         text: "Meet at the orchard",
       };
       const captions = new Map([[threadId, new Map([[row.messageId, [row]]])]]);
       const mobile = Effect.provideService(MobileVoiceCaptions.SearchCaptions, captions);
       const display = MobileVoiceCaptions.present(captions.get(threadId));
-      assert.equal(display.message(message).text, "typed\n\nMeet at the orchard");
-      assert.equal(display.item(recorded).type, "user_message");
+      assert.equal(
+        display.message(message).text,
+        "typed\n\n**Transcript · Not in model context**\n\nMeet at the orchard",
+      );
+      assert.deepEqual(display.item(recorded), {
+        ...recorded,
+        text: display.message(message).text,
+      });
+      assert.equal(
+        (yield* projection.searchThread({ threadId, query: "Transcript" }).pipe(mobile))
+          .totalMatches,
+        0,
+      );
       assert.equal(display.message({ ...message, attachments: [] }).text, "typed");
       assert.equal((yield* find.pipe(mobile)).totalMatches, 1);
       const result = yield* all.pipe(mobile);

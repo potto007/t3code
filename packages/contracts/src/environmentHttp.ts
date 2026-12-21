@@ -835,6 +835,7 @@ export const VoiceCaptionBatch = Schema.Struct({
       threadId: ThreadId,
       messageId: MessageId,
       recordingId: Schema.NonEmptyString.check(Schema.isMaxLength(512)),
+      label: Schema.NonEmptyString.check(Schema.isMaxLength(192)),
       text: Schema.NonEmptyString.check(Schema.isMaxLength(32768)),
     }),
   ).check(Schema.isMaxLength(64)),

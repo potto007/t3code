@@ -5,6 +5,7 @@
   "50b334d6f70f8d11": "Raw audio",
   "e9f78abad8e2c5b8": "Choose a dictation model on this device to caption raw audio.",
   "51149a40be836b3c": "Download the selected model to caption raw audio.",
+  "06585c32e28b13fc": "Transcript · Not in model context",
   "e85a49dc2bbcc456": "Read and search captions here and on paired phones. The agent receives only the original recording.",
   "4d58a6173f95d474": "Automatically caption recordings, including those sent from your phone. Captions are searchable only on this device and aren’t sent to the agent.",
   "153d2142531f9f22": "Transcribe raw audio locally",
