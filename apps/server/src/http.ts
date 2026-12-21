@@ -795,6 +795,11 @@ export const layerAssetRoute = HttpRouter.add(
     if (!asset) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
+    if (asset.kind === "voice-caption") {
+      return HttpServerResponse.text(asset.text, {
+        headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff" },
+      });
+    }
     if (asset.kind === "bytes") {
       const digest = yield* Digest.Digest;
       const hash = yield* digest.digestHex(Digest.sha256, asset.bytes);

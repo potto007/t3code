@@ -50,6 +50,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
+import * as MobileVoiceCaptions from "../orchestration-v2/MobileVoiceCaptions.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -157,6 +158,12 @@ const AssetClaimsSchema = Schema.Union([
   }),
   Schema.Struct({
     version: Schema.Literal(1),
+    kind: Schema.Literal("voice-caption"),
+    attachmentId: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
     kind: Schema.Literal("attachment"),
     attachmentId: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
@@ -216,6 +223,7 @@ const decodeAssetClaims = Schema.decodeUnknownOption(AssetClaimsJson);
 const encodeAssetClaims = Schema.encodeSync(AssetClaimsJson);
 
 export type ResolvedAsset =
+  | { readonly kind: "voice-caption"; readonly text: string }
   | {
       readonly kind: "file";
       readonly path: string;
@@ -625,6 +633,7 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
 
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
+  readonly mobileCaptions?: MobileVoiceCaptions.MobileVoiceCaptions["Service"] | undefined;
   readonly workspaceRoot?: string;
   readonly projectFaviconPath?: string;
   /** Where a cloned project's checkout stands, while the clone tracker still knows it. */
@@ -740,6 +749,16 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
       break;
     }
     case "attachment": {
+      const id = input.resource.attachmentId;
+      if (
+        input.mobileCaptions &&
+        id.startsWith("transcript_") &&
+        (yield* input.mobileCaptions.document(id)) !== undefined
+      ) {
+        claims = { version: 1, kind: "voice-caption", attachmentId: id, expiresAt };
+        fileName = "Transcript.md";
+        break;
+      }
       const config = yield* ServerConfig.ServerConfig;
       const attachmentPath = resolveAttachmentPathById({
         attachmentsDir: config.attachmentsDir,
@@ -1024,6 +1043,12 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
 
+  if (claims.kind === "voice-caption") {
+    const captions = yield* Effect.serviceOption(MobileVoiceCaptions.MobileVoiceCaptions);
+    if (Option.isNone(captions)) return null;
+    const text = yield* captions.value.document(claims.attachmentId);
+    return text === undefined ? null : ({ kind: "voice-caption", text } satisfies ResolvedAsset);
+  }
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;
     const attachmentPath = resolveAttachmentPathById({

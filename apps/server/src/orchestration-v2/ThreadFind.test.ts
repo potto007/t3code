@@ -273,9 +273,13 @@ describe("V2 thread find", () => {
         label: "Transcript (Excluded from Context)",
         text: "Meet at the orchard",
       };
-      const captions = new Map([[threadId, new Map([[row.messageId, [row]]])]]);
-      const mobile = Effect.provideService(MobileVoiceCaptions.SearchCaptions, captions);
-      const display = MobileVoiceCaptions.present(captions.get(threadId));
+      const service = yield* MobileVoiceCaptions.MobileVoiceCaptions;
+      yield* service.publish({ reset: true, captions: [row] });
+      const mobile = Effect.provideServiceEffect(
+        MobileVoiceCaptions.SearchCaptions,
+        service.current,
+      );
+      const display = MobileVoiceCaptions.present((yield* service.current).get(threadId));
       assert.equal(
         display.message(message).text,
         "typed\n\n**Transcript (Excluded from Context)**\n\nMeet at the orchard",
@@ -290,6 +294,22 @@ describe("V2 thread find", () => {
         0,
       );
       assert.equal(display.message({ ...message, attachments: [] }).text, "typed");
+      const long = { ...row, text: "Take the third turn after the bridge. ".repeat(5) + row.text };
+      yield* service.publish({ reset: false, captions: [long] });
+      const compact = MobileVoiceCaptions.present((yield* service.current).get(threadId));
+      const shown = compact.message(message);
+      assert.notInclude(shown.text, query);
+      assert.include(shown.text, "…\n\n[Show more](t3-context://v1/file/");
+      const link = shown.context?.records[0];
+      if (!link || link.kind !== "file" || !("attachmentId" in link))
+        return assert.fail("Missing transcript");
+      assert.include(shown.text, link.contextId);
+      assert.deepEqual(compact.item(recorded), {
+        ...recorded,
+        text: shown.text,
+        context: shown.context,
+      });
+      assert.equal(yield* service.document(link.attachmentId), long.text);
       assert.equal((yield* find.pipe(mobile)).totalMatches, 1);
       const result = yield* all.pipe(mobile);
       assert.deepEqual(
@@ -300,7 +320,12 @@ describe("V2 thread find", () => {
       assert.deepEqual((yield* all).matches, []);
       assert.equal(message.text, "typed");
       assert.equal(voice.text, "typed");
+      assert.notProperty(message, "context");
+      yield* service.publish({ reset: true, captions: [] });
+      assert.isUndefined(yield* service.document(link.attachmentId));
     }).pipe(
+      Effect.provide(MobileVoiceCaptions.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
+      Effect.provideService(HostProcess.Environment, { T3CODE_MOBILE_CAPTIONS: "1" }),
       Effect.provide(
         Layer.merge(
           layerTest,

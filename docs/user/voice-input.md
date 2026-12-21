@@ -22,6 +22,8 @@ Search for a word in **Search threads** or the command palette. Select a message
 
 Leave the patched desktop app open to caption incoming phone recordings on its local server. If you sent a recording while the app was closed, open the thread and scroll to that recording. Loading older messages also makes previously saved captions searchable. If you have a local caption history file for this environment, choose **Import captions** in **Settings → Voice** to add it without opening each thread.
 
+On a paired phone, long transcripts show a few lines under the player. Tap **Show more** to read the full transcript and use **Back** to return to the recording. Search covers the full transcript, including words beyond the preview.
+
 By default, captions stay in the browser or desktop profile that transcribed them. The optional [Linux Nightly build for paired phones](./custom-frontends.md#read-and-search-captions-on-a-paired-phone) shares them with the mobile app through the desktop server. The agent receives the original recording without the caption. Captions skip transcript cleanup and never use a cloud provider or a remote dictation host.
 
 ## Choose where audio goes

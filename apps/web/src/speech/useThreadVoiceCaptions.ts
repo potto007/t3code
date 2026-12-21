@@ -14,6 +14,7 @@ import type {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { speechPcm16ToFloat32, voiceMessageDuration } from "@t3tools/shared/speech";
 import * as DateTime from "effect/DateTime";
+import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 import {
   useClientSettings,
@@ -188,6 +189,7 @@ function publishCaptionIndex(
   prepared: Parameters<typeof publishVoiceCaptions>[0],
   enabled: boolean,
   label: string,
+  moreLabel: string,
 ) {
   const grant = readCaptionGrant();
   const controller = new AbortController();
@@ -232,7 +234,7 @@ function publishCaptionIndex(
         const { messageId, threadId, recordingId, text } = row;
         if (known.get(recordingId) === text) continue;
         known.set(recordingId, text);
-        pending.set(recordingId, { messageId, threadId, recordingId, text, label });
+        pending.set(recordingId, { messageId, threadId, recordingId, text, label, moreLabel });
       }
     }
     void flush();
@@ -248,6 +250,8 @@ function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
   const [enabled] = useVoiceCaptions();
   const host = useIsClientHostEnvironment(environmentId);
   const label = useVoiceCaptionLabel();
+  const gt = useGT();
+  const moreLabel = gt`Show more`;
   const supported =
     useEnvironment(environmentId)?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
   const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -263,8 +267,8 @@ function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
       connection._tag === "None"
     )
       return;
-    return publishCaptionIndex(environmentId, connection.value, enabled, label);
-  }, [allowed, connection, enabled, environmentId, host, label, supported]);
+    return publishCaptionIndex(environmentId, connection.value, enabled, label, moreLabel);
+  }, [allowed, connection, enabled, environmentId, host, label, moreLabel, supported]);
 }
 
 export function IncomingVoiceCaptions({ active }: { active: ScopedThreadRef | null }) {

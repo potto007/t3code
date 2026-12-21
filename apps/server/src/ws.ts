@@ -4801,7 +4801,7 @@ const layerWsRpc = (
                   path.isAbsolute(input.resource.path) &&
                   !isNetworkPath(input.resource.path))
               ) {
-                return yield* issueAssetUrl({ resource: input.resource });
+                return yield* issueAssetUrl({ resource: input.resource, mobileCaptions });
               }
               if (input.resource._tag === "draft-workspace-file") {
                 return yield* issueAssetUrl({
