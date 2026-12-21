@@ -55,8 +55,7 @@ export function useCaptionHistory(modelId: SpeechModelId | undefined) {
     const run = { signal, replace, checkModel };
     const tally = { ...counts };
     useHistory.setState({ ...counts, controller, phase: "running" });
-    let finished = false;
-    try {
+    const scan = async () => {
       const list = await threads({ environmentId, input: {} }, { signal });
       if (list._tag !== "Success" || !list.value) return;
       tally.total = list.value.size;
@@ -104,13 +103,13 @@ export function useCaptionHistory(modelId: SpeechModelId | undefined) {
         tally.done++;
         useHistory.setState({ ...tally });
       }
-      finished = true;
-    } finally {
-      useHistory.setState({
-        controller: null,
-        phase: stopped() ? "stopped" : finished ? "finished" : "error",
-      });
-    }
+      return true;
+    };
+    const finished = await scan().catch(() => false);
+    useHistory.setState({
+      controller: null,
+      phase: stopped() ? "stopped" : finished ? "finished" : "error",
+    });
   }
   return { available: Boolean(available), progress, start };
 }
