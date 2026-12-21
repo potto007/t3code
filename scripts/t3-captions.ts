@@ -21,7 +21,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 // Pin both ends so later changes on the fork cannot leak into the Nightly patch.
 const base = "12f54fd6c27099a04593a663bbb7c38ca9204b78";
-const captions = "049a95b3690972e6dd2ea48cf9a7604b8c52ef5e";
+const captions = "7c69c9d88a80f99a3f98f46699371b86da48e18f";
 const nightly = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 
 const decodeManifest = Schema.decodeEffect(
