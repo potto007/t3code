@@ -1824,6 +1824,51 @@ describe("MessagesTimeline attachments", () => {
     },
   );
 
+  it.each([0, 2])(
+    "copies the phone recording independently of its caption with %i images",
+    async (count) => {
+      const { storeCaption, voiceCaptionKey } = await import("../../speech/voiceCaptionIndex");
+      const { decodeComposerContextClipboardHtml } =
+        await import("@t3tools/shared/composerContextClipboard");
+      const id = "phone-recording-" + count;
+      const transcript = "A phone recording sent without a file reference. ".repeat(14);
+      await storeCaption(voiceCaptionKey(ENVIRONMENT_ID, id), transcript);
+      const images = Array.from({ length: count }, (_, i) => ({
+        type: "image" as const,
+        id: "image-" + i,
+        name: "screen.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 1024,
+      }));
+      const file = {
+        type: "file" as const,
+        id,
+        name: "recording-1797872775075.wav",
+        mimeType: "audio/wav",
+        sizeBytes: 1006118,
+      };
+      await using screen = await renderTimeline([message("", { attachments: [...images, file] })]);
+      const write = vi.spyOn(navigator.clipboard, "write").mockResolvedValue();
+      const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+      onTestFinished(() => {
+        write.mockRestore();
+        writeText.mockRestore();
+      });
+      expect(
+        screen.button("Play recording").parentElement?.classList.contains("bg-message-action"),
+      ).toBe(true);
+      await click(screen.button("Copy transcript"));
+      expect(writeText).toHaveBeenCalledWith(transcript);
+      await click(screen.button("Copy " + file.name));
+      const item = Array.from(write.mock.calls[0]![0])[0]!;
+      const html = await (await item.getType("text/html")).text();
+      expect(decodeComposerContextClipboardHtml(html)?.records).toMatchObject([
+        { kind: "file", attachmentId: id },
+      ]);
+      expect(html).not.toContain("A phone recording");
+    },
+  );
+
   it.each(["pause"])("unpins audio after %s", async (event) => {
     const NativeObserver = IntersectionObserver;
     using _observer = stubGlobal(

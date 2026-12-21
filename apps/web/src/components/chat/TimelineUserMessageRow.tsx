@@ -75,6 +75,7 @@ import { PierreEntryIcon } from "./PierreEntryIcon";
 import { formatBytes } from "../../lib/formatBytes";
 import {
   asKnownContextRecord,
+  attachmentContextRecord,
   resolveUserMessageContext,
   selectedMessageContextFragment,
 } from "~/lib/composerContextRecords";
@@ -784,17 +785,19 @@ function UserTimelineRow({
         ? ""
         : reference.label,
     ).trim() === "";
-  const audioOnly =
+  const standaloneAudio =
     !folded &&
     userMessage.attribution !== "guest" &&
     userAudio.length > 0 &&
-    regularImages.length + userVideos.length + otherUserFiles.length + unknownAttachments.length ===
-      0 &&
+    otherUserFiles.length + unknownAttachments.length === 0 &&
+    (!mediaAboveText || userAudio.every((file) => voiceMessageDuration(file) !== null)) &&
     replaceComposerContextReferences(resolvedContext.text, (reference) =>
       attachmentReferences.some(
         (attached) =>
           attached.contextId === reference.contextId &&
-          userAudio.some((file) => file.id === attached.attachmentId),
+          (userAudio.some((file) => file.id === attached.attachmentId) ||
+            regularImages.some((image) => image.id === attached.attachmentId) ||
+            userVideos.some((file) => file.id === attached.attachmentId)),
       )
         ? ""
         : reference.label,
@@ -804,7 +807,7 @@ function UserTimelineRow({
     !folded &&
     userMessage.attribution !== "guest" &&
     !fileCardsOnly &&
-    !audioOnly &&
+    !standaloneAudio &&
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
@@ -831,7 +834,17 @@ function UserTimelineRow({
           : [];
       })
     : [];
-  const copyRecords = mediaOnly ? mediaCopyRecords : resolvedContext.records;
+  const recordings =
+    standaloneAudio && !resolvedContext.text.trim() && !resolvedContext.records.length
+      ? userAudio.flatMap((file) =>
+          file.downloadable === false || voiceMessageDuration(file) === null
+            ? []
+            : [attachmentContextRecord({ attachment: file, attachmentId: file.id })],
+        )
+      : [];
+  const attachmentCopyRecords = mediaOnly ? mediaCopyRecords : recordings;
+  const copyRecords =
+    mediaOnly || recordings.length ? attachmentCopyRecords : resolvedContext.records;
   const contextClipboardFragment =
     copyRecords.length === 0
       ? null
@@ -845,7 +858,7 @@ function UserTimelineRow({
           records: copyRecords,
         });
   const copyText =
-    resolvedContext.text || mediaCopyRecords.map(formatComposerContextReference).join("\n");
+    resolvedContext.text || attachmentCopyRecords.map(formatComposerContextReference).join("\n");
   const copySnapshot = async (id: string) => {
     const image = userImages.find((candidate) => candidate.id === id);
     const record = resolvedContext.records
@@ -1101,6 +1114,9 @@ function UserTimelineRow({
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}
+            {...(recordings.length === 1 && recordings[0]
+              ? { label: gt`Copy ${{ label: recordings[0].name }}` }
+              : {})}
             {...(contextClipboardFragment
               ? {
                   extraFlavors: {
@@ -1190,8 +1206,8 @@ function UserTimelineRow({
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
-          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+            : !mediaOnly && !fileCardsOnly && !standaloneAudio && "bg-message",
+          !folded && !mediaOnly && !fileCardsOnly && !standaloneAudio && "p-3",
           folded && expanded && "w-full",
         )}
         data-user-message-bubble=""
@@ -1231,7 +1247,10 @@ function UserTimelineRow({
               {!mediaAboveText && mediaBlock}
               {userAudio.length > 0 ? (
                 <div
-                  className={cn("flex max-w-full flex-col gap-1", audioOnly ? "items-end" : "mb-2")}
+                  className={cn(
+                    "flex max-w-full flex-col gap-1",
+                    standaloneAudio ? "items-end" : "mb-2",
+                  )}
                 >
                   {userAudio.map((file) => {
                     const duration = voiceMessageDuration(file);
@@ -1249,7 +1268,7 @@ function UserTimelineRow({
                         <InlineAudioPreview
                           name={file.name}
                           voiceDuration={duration}
-                          variant={audioOnly ? "bubble" : "chip"}
+                          variant={standaloneAudio ? "bubble" : "chip"}
                           environmentId={ctx.activeThreadEnvironmentId}
                           resource={
                             file.downloadable === false
@@ -1374,7 +1393,7 @@ function UserTimelineRow({
                   ))}
                 </div>
               ) : null}
-              {fileCardsOnly || audioOnly ? null : (
+              {fileCardsOnly || standaloneAudio ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
                   <CollapsibleUserMessageBody
                     text={body.text}
