@@ -16,7 +16,11 @@ Dictation is the default. It still applies to other editors and models that donâ
 
 On web or desktop, choose a **Transcribe with** destination on this computer and download the selected model if needed. Turn on **Raw audio** and **Transcribe raw audio locally**. New recordings are transcribed in the background. Sending never waits for the caption. Use **Show more** to expand a long transcript or **Copy transcript** to copy the full text.
 
-Captions stay in the browser or desktop profile that sent the recording. They survive reopening the thread but do not sync to other devices or go to the agent. Captions skip transcript cleanup and never use a cloud provider or a remote dictation host. If transcription is unavailable, the recording still sends.
+Search for a word in **Search threads** or the command palette. Select a message result to jump to the recording. **Find in thread** also highlights words in captions and expands a long caption to reveal the match.
+
+Leave the patched desktop app open to caption incoming phone recordings on its local server. If you sent a recording while the app was closed, open the thread and scroll to that recording. Loading older messages also makes previously saved captions searchable. If you have a local caption history file for this environment, choose **Import captions** in **Settings â†’ Voice** to add it without opening each thread.
+
+Captions stay in the browser or desktop profile that transcribed them. The agent still receives the original recording. Caption text does not go into the message or sync to your phone. Captions skip transcript cleanup and never use a cloud provider or a remote dictation host.
 
 ## Choose where audio goes
 

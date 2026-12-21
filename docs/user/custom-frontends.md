@@ -19,7 +19,7 @@ vp run t3-captions
 
 The command reads the Nightly version from a standard desktop installation, downloads the matching upstream release source, applies the captions patch and checks that the built UI starts. If detection fails, copy the exact version from **About T3 Code** and use `vp run t3-captions --nightly 0.1.17-nightly.20261218.6418`, replacing the example version with yours.
 
-Save your draft. Open **View → Use Custom Frontend…**, paste the printed folder path and choose **Trust and Use** if you trust the code. Under **Settings → Voice**, select a local dictation model, then enable **Raw audio** and **Transcribe raw audio locally**. Captions apply to new recordings on this device.
+Save your draft. Open **View → Use Custom Frontend…**, paste the printed folder path and choose **Trust and Use** if you trust the code. Under **Settings → Voice**, select a local dictation model, then enable **Raw audio** and **Transcribe raw audio locally**. You can search the captions on this device, including captions for recordings sent from your phone.
 
 After each Nightly update, run `vp run t3-captions` again from the checkout. Keep the same folder selected. No dev server or scheduled job is needed. Use `--rebuild` to force a fresh build of the same version. If a newer release conflicts with the patch, the last working build stays in place. Choose **View → Restore Bundled Frontend** to use the stock UI.
 

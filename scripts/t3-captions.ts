@@ -14,7 +14,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 // Pin both ends so later changes on the fork cannot leak into the Nightly patch.
 const base = "12f54fd6c27099a04593a663bbb7c38ca9204b78";
-const captions = "22c5bc4a1c1405e948d8904e84a6d4272314dd3e";
+const captions = "310dd6587d51cbc8958047bc70febee08db62866";
 const nightly = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 
 const decodeManifest = Schema.decodeEffect(
@@ -157,6 +157,7 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
       captions,
       "--",
       "apps/web/src",
+      ":!*.test.ts",
       ":!*.test.tsx",
     ],
     "Missing captions history. Use a full clone or run git fetch --unshallow.",
