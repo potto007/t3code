@@ -20,8 +20,10 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 // Pin both ends so later changes on the fork cannot leak into the Nightly patch.
-const base = "12f54fd6c27099a04593a663bbb7c38ca9204b78";
-const captions = "afa968c6d5aad3aaa497d395efe8ab18dbf69cd7";
+const base = "e6cb4d2b65827c6501f672e31905e6acb7667c6a";
+const captions = "75d70e1d17727f6981ef203a7931aebad55423ac";
+const legacyBase = "12f54fd6c27099a04593a663bbb7c38ca9204b78";
+const legacyCaptions = "afa968c6d5aad3aaa497d395efe8ab18dbf69cd7";
 const nightly = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 
 const decodeManifest = Schema.decodeEffect(
@@ -96,6 +98,82 @@ const run = Effect.fn("captions.run")(function* (
     }),
   );
   if (Number(exit) !== 0) return yield* new CaptionBuildError({ message });
+});
+
+export const applyCaptionPatch = Effect.fn("captions.applyPatch")(function* (
+  stage: string,
+  version: string,
+  mobile: boolean,
+) {
+  const repo = (yield* Path.Path).resolve(import.meta.dirname, "..");
+  const paths = ["apps/web/src", "packages/client-runtime/src", "packages/contracts/src"];
+  if (mobile) paths.push("apps/server/src");
+  const patch = (yield* Path.Path).join(stage, "captions.patch");
+  const build = Number(version.split(".").at(-1));
+  // The speech hook changed in 6444. The composer started saving unsent recordings in 6465.
+  const legacy = build < 6444;
+  const oldComposer = !legacy && build < 6465;
+  const composer = "apps/web/src/components/chat/ChatComposer.tsx";
+  const diff = (from: string, to: string, files: string[], output: string) =>
+    run(
+      repo,
+      "git",
+      [
+        "diff",
+        "--full-index",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        "--output=" + output,
+        from,
+        to,
+        "--",
+        ...files,
+      ],
+      "Missing captions history. Use a full clone or run git fetch --unshallow.",
+    );
+  yield* diff(
+    legacy ? legacyBase : base,
+    legacy ? legacyCaptions : captions,
+    [...paths, ":!*.test.ts", ":!*.test.tsx", ...(oldComposer ? [":!" + composer] : [])],
+    patch,
+  );
+  const patches = [patch];
+  if (oldComposer) {
+    yield* diff(legacyBase, legacyCaptions, [composer], patch + ".composer");
+    patches.push(patch + ".composer");
+  }
+  const failure =
+    "The captions patch needs updating for " + version + ". Your existing build was left in place.";
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const probe = yield* resolveSpawnCommand("git", ["apply", "--check", ...patches]);
+  const check = yield* spawner.exitCode(
+    ChildProcess.make(probe.command, probe.args, {
+      cwd: stage,
+      shell: probe.shell,
+      stderr: "ignore",
+    }),
+  );
+  if (Number(check) === 0) return yield* run(stage, "git", ["apply", ...patches], failure);
+
+  yield* Console.log("Nightly source changed. Trying a three-way merge in the temporary build.");
+  const fs = yield* FileSystem.FileSystem;
+  const scratch = yield* fs.makeTempDirectoryScoped({ directory: stage });
+  yield* run(
+    stage,
+    "git",
+    ["clone", "--quiet", "--shared", "--no-checkout", "--no-tags", repo, scratch],
+    failure,
+  );
+  const index = [
+    "--git-dir=" + (yield* Path.Path).join(scratch, ".git"),
+    "--work-tree=.",
+    "-c",
+    "core.autocrlf=false",
+  ];
+  yield* run(stage, "git", [...index, "add", "-f", "--", ...paths], failure);
+  yield* run(stage, "git", [...index, "apply", "--3way", "--quiet", ...patches], failure);
 });
 
 // Ubuntu's Nightly AppArmor profile applies only to the installed executable.
@@ -228,7 +306,6 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
 }) {
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
-  const repo = path.resolve(import.meta.dirname, "..");
   if (options.mobile && ((yield* HostProcess.Platform) !== "linux" || options.nightly))
     return yield* new CaptionBuildError({
       message: "--mobile requires an installed Linux Nightly. Omit --nightly.",
@@ -280,29 +357,6 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
       message: "Check the previous build at " + previous + " before rebuilding.",
     });
   const stage = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "build-" });
-  const patch = path.join(stage, "captions.patch");
-  yield* run(
-    repo,
-    "git",
-    [
-      "diff",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--src-prefix=a/",
-      "--dst-prefix=b/",
-      "--output=" + patch,
-      base,
-      captions,
-      "--",
-      "apps/web/src",
-      "packages/client-runtime/src",
-      "packages/contracts/src",
-      ...(options.mobile ? ["apps/server/src"] : []),
-      ":!*.test.ts",
-      ":!*.test.tsx",
-    ],
-    "Missing captions history. Use a full clone or run git fetch --unshallow.",
-  );
   yield* Console.log(
     (options.mobile
       ? "Preparing desktop and server for Nightly "
@@ -338,12 +392,7 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
     ],
     "Could not extract Nightly source.",
   );
-  yield* run(
-    stage,
-    "git",
-    ["apply", "captions.patch"],
-    "The captions patch needs updating for " + version + ". Your existing build was left in place.",
-  );
+  yield* applyCaptionPatch(stage, version, options.mobile === true).pipe(Effect.scoped);
   yield* run(
     stage,
     "vp",
