@@ -6,6 +6,8 @@ Try an agent’s UI changes in your everyday T3 Code window, or use a build of y
 
 ## Try local captions in this fork
 
+For help from a coding agent, use the [one-line setup prompt](./install-voice-captions.md). To read and search captions on your phone, skip the frontend-only build below and follow [the Linux host instructions](#read-and-search-captions-on-a-paired-phone).
+
 This unofficial frontend adds [local transcripts for sent voice messages](./voice-input.md) to T3 Code Nightly. It leaves the installed app, server and updater in place. The build has been tested on Linux. macOS and Windows support is experimental.
 
 Install [Vite+](https://viteplus.dev/guide/) and Git. The build also uses curl, tar and a headless Chromium download. On Windows, use a short checkout path. From a terminal, run the following once.
@@ -107,3 +109,25 @@ Paste the server’s root URL, without a path, pairing code or query string. Com
 If the current build disappears, the window reloads when `index.html` returns. You can also choose **Try again** after fixing a failed load. Both the load error page and the app’s crash screen offer **Use bundled frontend** to switch back.
 
 If the development server stops, the window keeps the last page it loaded. T3 Code reloads it when the same checkout's server is back. Restarting Vite therefore doesn't drop you back to the bundled frontend. If the saved source is missing or its identity changes at startup, the app also opens with the bundled frontend. The **View** menu still shows the saved source. Once it’s available, reopen **Use Custom Frontend…** and confirm the prefilled value, or restart T3 Code.
+
+## Read and search captions on a paired phone
+
+For the stock phone app, build a separate copy of the Linux desktop Nightly with the patched server. This option requires a standard Linux Nightly installation under `/opt`. It leaves the installed app in place and uses the same T3 profile when you launch it. Only run one copy at a time.
+
+Use the clone and dependency steps above. If you already have the checkout, run `git pull --ff-only` there first. Build the copy from that folder.
+
+```sh
+vp run t3-captions --mobile
+```
+
+If you selected a custom frontend before, choose **View → Restore Bundled Frontend** so the new copy uses its matching UI. Save your work and quit Nightly completely, including the tray icon. Launch the patched copy.
+
+```sh
+~/.t3-captions/mobile/start
+```
+
+Under **Settings → Voice**, select a local dictation model, download it if needed and enable **Transcribe raw audio locally**. Leave the desktop running. Send a raw voice message from your paired phone. Once the desktop finishes transcribing, look for the text below the recording and try searching for a word you said. Reopen the thread on desktop to pick up older recordings.
+
+Anyone with mobile access to the thread can read the captions. The desktop sends a copy to its own server in memory for display and search. The original message and the audio sent to the model stay the same. The mobile app treats the caption as message text, so check the text before copying or resending a message.
+
+After an update, quit the patched copy, update the official Nightly, rerun `vp run t3-captions --mobile`, and use the same launcher. To go back, quit the patched copy and open Nightly normally.

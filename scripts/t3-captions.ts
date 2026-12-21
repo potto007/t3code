@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { extractFile, uncache } from "@electron/asar";
+import {
+  extractFile,
+  extractAll,
+  getRawHeader,
+  createPackageWithOptions,
+  uncache,
+} from "@electron/asar";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -14,7 +20,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 // Pin both ends so later changes on the fork cannot leak into the Nightly patch.
 const base = "12f54fd6c27099a04593a663bbb7c38ca9204b78";
-const captions = "7e3826359d49c770c3c6cb5dc2cebec64b063d9c";
+const captions = "6de01c81f25e892c4eadb27f93b4e5fbabdadabc";
 const nightly = /^\d+\.\d+\.\d+-nightly\.\d{8}\.\d+$/;
 
 const decodeManifest = Schema.decodeEffect(
@@ -62,7 +68,7 @@ const installedVersion = Effect.fn("captions.installedVersion")(function* () {
       catch: readError,
     });
     const { version } = yield* decodeManifest(manifest).pipe(Effect.mapError(readError));
-    if (nightly.test(version)) return version;
+    if (nightly.test(version)) return { version, archive };
   }
   return yield* new CaptionBuildError({
     message: "Nightly was not found. Pass --nightly with the exact version from About T3 Code.",
@@ -91,20 +97,108 @@ const run = Effect.fn("captions.run")(function* (
   if (Number(exit) !== 0) return yield* new CaptionBuildError({ message });
 });
 
+const buildMobileHost = Effect.fn("captions.buildMobileHost")(function* (
+  stage: string,
+  archive: string,
+  version: string,
+) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const node = yield* HostProcess.ExecutablePath;
+  const server = path.join(stage, "apps/server");
+  const app = path.join(stage, "mobile");
+  const unpacked = path.join(stage, "unpacked");
+  const bundled = path.join(app, "resources/app.asar");
+  const serverDist = path.join(unpacked, "apps/server/dist");
+  yield* run(server, node, ["node_modules/vite-plus/bin/vp", "pack"], "Server build failed.", {
+    APP_VERSION: version,
+  });
+  const resources = path.dirname(archive);
+  const install = path.dirname(resources);
+  for (const [dir, target, skip] of [
+    [install, app, ["resources"]],
+    [
+      resources,
+      path.join(app, "resources"),
+      ["app.asar", "app.asar.unpacked", "server-compile-cache"],
+    ],
+  ] as const) {
+    yield* fs.makeDirectory(target);
+    const paths = (yield* fs.readDirectory(dir))
+      .filter((name) => !skip.some((item) => name === item))
+      .map((name) => path.join(dir, name));
+    yield* run(
+      stage,
+      "cp",
+      ["-R", "--reflink=auto", "--", ...paths, target],
+      "Could not copy the installed Nightly.",
+    );
+  }
+  const failure = (cause: unknown) =>
+    new CaptionBuildError({ message: "Could not package the mobile host.", cause });
+  const native = yield* Effect.try({
+    try: () => {
+      const directories: string[] = [];
+      const walk = (entry: ReturnType<typeof getRawHeader>["header"], root: string) => {
+        for (const [name, child] of Object.entries(entry.files)) {
+          const file = path.join(root, name);
+          if ("unpacked" in child && child.unpacked) directories.push(file);
+          else if ("files" in child) walk(child, file);
+        }
+      };
+      walk(getRawHeader(archive).header, "");
+      extractAll(archive, unpacked);
+      return directories;
+    },
+    catch: failure,
+  });
+  if (!native.length || native.some((name) => !/^node_modules\/[a-zA-Z0-9.@_/-]+$/.test(name)))
+    return yield* new CaptionBuildError({ message: "Unexpected native modules in Nightly." });
+  yield* fs.remove(serverDist, { recursive: true });
+  yield* fs.rename(path.join(server, "dist"), serverDist);
+  yield* fs.rename(path.join(stage, "apps/web/dist"), path.join(serverDist, "client"));
+  yield* Effect.tryPromise({
+    try: () =>
+      createPackageWithOptions(unpacked, bundled, {
+        unpackDir: native.length === 1 ? native.join("") : "{" + native.join(",") + "}",
+      }),
+    catch: failure,
+  });
+  yield* run(
+    app,
+    path.join(app, "t3code"),
+    [path.join(bundled, "apps/server/dist/bin.mjs"), "--version"],
+    "Packaged server did not start.",
+    { ELECTRON_RUN_AS_NODE: "1", T3CODE_HOME: path.join(stage, "verify-home") },
+  );
+  yield* fs.writeFileString(
+    path.join(app, "start"),
+    '#!/bin/sh\nexport T3CODE_MOBILE_CAPTIONS=1\nexec "$(dirname "$0")/t3code" "$@"\n',
+    { mode: 0o755 },
+  );
+  return app;
+});
+
 export const buildCaptions = Effect.fn("captions.build")(function* (options: {
   nightly: string;
   rebuild: boolean;
+  mobile?: boolean;
 }) {
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const repo = path.resolve(import.meta.dirname, "..");
-  const version = options.nightly || (yield* installedVersion());
+  if (options.mobile && ((yield* HostProcess.Platform) !== "linux" || options.nightly))
+    return yield* new CaptionBuildError({
+      message: "--mobile requires an installed Linux Nightly. Omit --nightly.",
+    });
+  const installed = options.nightly ? undefined : yield* installedVersion();
+  const version = installed?.version ?? options.nightly;
   if (!nightly.test(version))
     return yield* new CaptionBuildError({
       message: "Expected an exact Nightly version like 0.1.17-nightly.20261218.6418.",
     });
   const root = path.join(yield* HostProcess.HomeDirectory, ".t3-captions");
-  const target = path.join(root, "frontend");
+  const target = path.join(root, options.mobile ? "mobile" : "frontend");
   const stamp = ".captions-build";
   const key = `${version} ${captions}`;
   yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 });
@@ -132,14 +226,14 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
     if (
       !options.rebuild &&
       (yield* fs.readFileString(marker)) === key &&
-      (yield* fs.exists(path.join(target, "index.html")))
+      (yield* fs.exists(path.join(target, options.mobile ? "start" : "index.html")))
     )
       return target;
   }
-  const previous = path.join(root, "previous");
+  const previous = path.join(root, options.mobile ? "previous-mobile" : "previous");
   if (yield* fs.exists(previous))
     return yield* new CaptionBuildError({
-      message: "Check the previous frontend at " + previous + " before rebuilding.",
+      message: "Check the previous build at " + previous + " before rebuilding.",
     });
   const stage = yield* fs.makeTempDirectoryScoped({ directory: root, prefix: "build-" });
   const patch = path.join(stage, "captions.patch");
@@ -157,12 +251,19 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
       captions,
       "--",
       "apps/web/src",
+      "packages/client-runtime/src",
+      "packages/contracts/src",
+      ...(options.mobile ? ["apps/server/src"] : []),
       ":!*.test.ts",
       ":!*.test.tsx",
     ],
     "Missing captions history. Use a full clone or run git fetch --unshallow.",
   );
-  yield* Console.log("Preparing the captions frontend for Nightly " + version);
+  yield* Console.log(
+    (options.mobile
+      ? "Preparing desktop and server for Nightly "
+      : "Preparing captions UI for Nightly ") + version,
+  );
   yield* run(
     stage,
     "curl",
@@ -197,9 +298,7 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
     stage,
     "git",
     ["apply", "captions.patch"],
-    "The captions patch needs updating for " +
-      version +
-      ". Your existing frontend was left in place.",
+    "The captions patch needs updating for " + version + ". Your existing build was left in place.",
   );
   yield* run(
     stage,
@@ -225,11 +324,14 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
     "Could not install the Chromium test runtime.",
   );
   yield* run(web, node, ["scripts/verify-built-boot.ts"], "The new frontend did not boot.");
-  if (!options.nightly && (yield* installedVersion()) !== version)
+  const dist =
+    options.mobile && installed
+      ? yield* buildMobileHost(stage, installed.archive, version)
+      : path.join(web, "dist");
+  if (!options.nightly && (yield* installedVersion()).version !== version)
     return yield* new CaptionBuildError({
       message: "Nightly changed during the build. Run vp run t3-captions again.",
     });
-  const dist = path.join(web, "dist");
   yield* fs.writeFileString(path.join(dist, stamp), key);
   yield* Effect.uninterruptible(
     Effect.gen(function* () {
@@ -254,6 +356,10 @@ const cli = Command.make(
       Flag.withDefault(""),
       Flag.withDescription("Nightly version from About T3 Code, if detection fails."),
     ),
+    mobile: Flag.Boolean("mobile").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription("Build a separate Linux Nightly with captions for paired phones."),
+    ),
     rebuild: Flag.Boolean("rebuild").pipe(
       Flag.withDefault(false),
       Flag.withDescription("Rebuild even if this version is already installed."),
@@ -262,7 +368,13 @@ const cli = Command.make(
   (options) =>
     buildCaptions(options).pipe(
       Effect.scoped,
-      Effect.flatMap((folder) => Console.log("In View > Use Custom Frontend, select:\n" + folder)),
+      Effect.flatMap((folder) =>
+        Console.log(
+          options.mobile
+            ? "Quit Nightly completely, then run:\n" + folder + "/start"
+            : "In View > Use Custom Frontend, select:\n" + folder,
+        ),
+      ),
     ),
 );
 
