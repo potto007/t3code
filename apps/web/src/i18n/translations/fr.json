@@ -21409,6 +21409,8 @@
   "69b0b58c2f98cecc": "voix parole transcription hésitation euh heu nettoyage",
   "f9c66e42006b8ced": "parole transcription peaufiner nettoyer fournisseur prompt post-traitement",
   "cffa30dd0989be0a": "Sous-titres",
+  "58ad764ccb13b1d7": "Affichez quelques lignes et touchez l’écran pour lire la suite dans une vue séparée. Si cette option est désactivée, le téléphone détermine la longueur du texte affiché.",
+  "0745fac49ad93431": "Réduire les transcriptions sur les téléphones associés",
   "547a04026e556bbb": "Transcription",
   "38657e412d1087e0": "parole voix stt télécharger whisper parakeet canary moonshine précision vitesse benchmark langues",
   "9bd6e73a2b1ac6a1": "Matériel de transcription et déchargement du modèle",

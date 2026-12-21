@@ -836,6 +836,7 @@ export const VoiceCaptionBatch = Schema.Struct({
       messageId: MessageId,
       recordingId: Schema.NonEmptyString.check(Schema.isMaxLength(512)),
       label: Schema.NonEmptyString.check(Schema.isMaxLength(192)),
+      /** Omit to send the full transcript and let the phone handle folding. */
       moreLabel: Schema.optionalKey(Schema.NonEmptyString.check(Schema.isMaxLength(192))),
       text: Schema.NonEmptyString.check(Schema.isMaxLength(32768)),
     }),

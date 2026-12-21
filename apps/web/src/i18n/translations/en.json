@@ -21029,6 +21029,8 @@
   "69b0b58c2f98cecc": "voice speech transcription hesitation um uh cleanup",
   "f9c66e42006b8ced": "speech transcription polish clean provider prompt post-processing",
   "cffa30dd0989be0a": "Captions",
+  "58ad764ccb13b1d7": "Show a few lines and tap to read the rest in a separate view. When off, the phone decides how much to show.",
+  "0745fac49ad93431": "Collapse transcripts on paired phones",
   "547a04026e556bbb": "Transcript",
   "38657e412d1087e0": "speech voice stt download whisper parakeet canary moonshine accuracy speed benchmark languages",
   "9bd6e73a2b1ac6a1": "Transcription hardware and model unloading",

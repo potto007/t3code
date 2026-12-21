@@ -81,6 +81,7 @@ import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
   useCleanupGrant,
+  useCollapsePhoneTranscripts,
   useRawAudioChoice,
   useVoiceCaptions,
 } from "../../speech/voiceConsent";
@@ -1449,6 +1450,7 @@ function CaptionImport() {
 export function VoiceSettingsPanel() {
   const [rawAudio, setRawAudio] = useRawAudioChoice();
   const [captions, setCaptions] = useVoiceCaptions();
+  const [collapsePhoneTranscripts, setCollapsePhoneTranscripts] = useCollapsePhoneTranscripts();
   const primary = useEnvironment(usePrimaryEnvironmentId());
   const shareCaptions =
     window.desktopBridge && primary?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
@@ -1560,6 +1562,7 @@ export function VoiceSettingsPanel() {
   const model = prepared && modelStatus?.supported ? modelStatus : null;
   const canCaption = Boolean(destination.localTranscriber || localDefaultPrepared);
   const advancedTargetIds = [
+    "voice-collapse-phone-transcripts",
     "voice-input",
     "voice-microphone",
     "microphone-test",
@@ -1908,6 +1911,22 @@ export function VoiceSettingsPanel() {
           }
         />
         <AdvancedSettings targetIds={advancedTargetIds} keepsState>
+          {shareCaptions && (
+            <AdvancedGroup title={gt`Captions`}>
+              <SettingsRow
+                {...setting("voice-collapse-phone-transcripts")}
+                devicePreference
+                description={gt`Show a few lines and tap to read the rest in a separate view. When off, the phone decides how much to show.`}
+                control={
+                  <Switch
+                    aria-label={gt`Collapse transcripts on paired phones`}
+                    checked={collapsePhoneTranscripts}
+                    onCheckedChange={setCollapsePhoneTranscripts}
+                  />
+                }
+              />
+            </AdvancedGroup>
+          )}
           <AdvancedGroup id="voice-input" title={gt`Microphone`}>
             <SettingsRow
               {...setting("voice-microphone")}

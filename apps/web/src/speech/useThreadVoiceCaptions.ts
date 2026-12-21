@@ -31,7 +31,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { environmentSession, useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useVoiceTranscriptionDestination } from "./useEnvironmentSpeechInput";
 import { indexRecording } from "./voiceCaptions";
-import { readCaptionGrant, useVoiceCaptions } from "./voiceConsent";
+import { readCaptionGrant, useCollapsePhoneTranscripts, useVoiceCaptions } from "./voiceConsent";
 
 function recordingSamples(bytes: ArrayBuffer) {
   if (bytes.byteLength <= 44 || bytes.byteLength % 2) return null;
@@ -189,7 +189,7 @@ function publishCaptionIndex(
   prepared: Parameters<typeof publishVoiceCaptions>[0],
   enabled: boolean,
   label: string,
-  moreLabel: string,
+  moreLabel: string | undefined,
 ) {
   const grant = readCaptionGrant();
   const controller = new AbortController();
@@ -234,7 +234,14 @@ function publishCaptionIndex(
         const { messageId, threadId, recordingId, text } = row;
         if (known.get(recordingId) === text) continue;
         known.set(recordingId, text);
-        pending.set(recordingId, { messageId, threadId, recordingId, text, label, moreLabel });
+        pending.set(recordingId, {
+          messageId,
+          threadId,
+          recordingId,
+          text,
+          label,
+          ...(moreLabel ? { moreLabel } : {}),
+        });
       }
     }
     void flush();
@@ -248,10 +255,11 @@ function publishCaptionIndex(
 
 function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
   const [enabled] = useVoiceCaptions();
+  const [collapse] = useCollapsePhoneTranscripts();
   const host = useIsClientHostEnvironment(environmentId);
   const label = useVoiceCaptionLabel();
   const gt = useGT();
-  const moreLabel = gt`Show more`;
+  const moreLabel = collapse ? gt`Show more` : undefined;
   const supported =
     useEnvironment(environmentId)?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
   const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);

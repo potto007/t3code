@@ -77,6 +77,7 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  readonly mobileVoiceCaptionsOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -94,6 +95,7 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasMobileVoiceCaptions?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -797,6 +799,14 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Transcribe raw audio locally"),
     to: "/settings/voice",
     searchTerms: [msg("Captions"), msg("Transcript")],
+  },
+  {
+    id: "voice-collapse-phone-transcripts",
+    title: msg("Collapse transcripts on paired phones"),
+    to: "/settings/voice",
+    desktopOnly: true,
+    mobileVoiceCaptionsOnly: true,
+    searchTerms: [msg("Captions"), msg("Show more"), msg("Raw audio")],
   },
   {
     id: "speech-models",
@@ -1909,6 +1919,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.mobileVoiceCaptionsOnly || availability.hasMobileVoiceCaptions === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),

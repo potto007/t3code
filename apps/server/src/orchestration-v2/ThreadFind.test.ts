@@ -296,6 +296,11 @@ describe("V2 thread find", () => {
       assert.equal(display.message({ ...message, attachments: [] }).text, "typed");
       const long = { ...row, text: "Take the third turn after the bridge. ".repeat(5) + row.text };
       yield* service.publish({ reset: false, captions: [long] });
+      const full = MobileVoiceCaptions.present((yield* service.current).get(threadId));
+      assert.equal(full.message(message).text, "typed\n\n**" + row.label + "**\n\n" + long.text);
+      assert.notProperty(full.message(message), "context");
+      assert.equal((yield* find.pipe(mobile)).totalMatches, 1);
+      yield* service.publish({ reset: false, captions: [{ ...long, moreLabel: "Show more" }] });
       const compact = MobileVoiceCaptions.present((yield* service.current).get(threadId));
       const shown = compact.message(message);
       assert.notInclude(shown.text, query);
@@ -321,8 +326,12 @@ describe("V2 thread find", () => {
       assert.equal(message.text, "typed");
       assert.equal(voice.text, "typed");
       assert.notProperty(message, "context");
-      yield* service.publish({ reset: true, captions: [] });
+      yield* service.publish({ reset: false, captions: [long] });
       assert.isUndefined(yield* service.document(link.attachmentId));
+      const restored = MobileVoiceCaptions.present((yield* service.current).get(threadId));
+      assert.deepEqual(restored.message(message), full.message(message));
+      yield* service.publish({ reset: true, captions: [] });
+      assert.equal((yield* find.pipe(mobile)).totalMatches, 0);
     }).pipe(
       Effect.provide(MobileVoiceCaptions.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))),
       Effect.provideService(HostProcess.Environment, { T3CODE_MOBILE_CAPTIONS: "1" }),

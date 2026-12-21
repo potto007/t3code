@@ -30,7 +30,8 @@ type Caption = VoiceCaptionBatch["captions"][number] & {
 type ThreadCaptions = ReadonlyMap<MessageId, readonly Caption[]>;
 type Index = ReadonlyMap<ThreadId, ThreadCaptions>;
 
-function previewText(text: string) {
+function captionPreview({ text, moreLabel }: Caption) {
+  if (!moreLabel) return;
   const words = text.trim().replace(/\s+/gu, " ");
   const limit = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
     words,
@@ -44,7 +45,10 @@ function previewText(text: string) {
     prefix.length < words.length && boundary >= limit * 0.75 && words[prefix.length] !== " "
       ? boundary
       : prefix.length;
-  return prefix.slice(0, end).trimEnd() + (end < words.length ? "…" : "");
+  return {
+    label: moreLabel,
+    text: prefix.slice(0, end).trimEnd() + (end < words.length ? "…" : ""),
+  };
 }
 
 // Voice is plain text. The phone's Markdown reader wraps prose, unlike its code viewer.
@@ -99,7 +103,7 @@ const make = Effect.gen(function* () {
             continue;
           if (replaced?.preview) documents.delete(replaced.preview.record.attachmentId);
           let caption: Caption = row;
-          const preview = previewText(row.text);
+          const preview = captionPreview(row);
           if (preview !== undefined) {
             const id = ComposerContextId.make("transcript_" + (yield* random.uuidV4()));
             const body = literalText(row.text);
@@ -110,11 +114,11 @@ const make = Effect.gen(function* () {
               contextId: id,
               attachmentId: id,
               name: "Transcript.md",
-              label: row.moreLabel ?? "Show more",
+              label: preview.label,
               mimeType: "text/markdown",
               sizeBytes: new TextEncoder().encode(body).length,
             };
-            caption = { ...row, preview: { text: preview, record } };
+            caption = { ...row, preview: { text: preview.text, record } };
           }
           const captions = [...existing.filter((c) => c.recordingId !== row.recordingId), caption];
           next.set(row.threadId, new Map(thread).set(row.messageId, captions));

@@ -21278,6 +21278,8 @@
   "69b0b58c2f98cecc": "voz habla transcripción vacilación eh em limpieza",
   "f9c66e42006b8ced": "voz transcripción pulir limpiar proveedor prompt posprocesamiento",
   "cffa30dd0989be0a": "Subtítulos",
+  "58ad764ccb13b1d7": "Muestra unas líneas y toca para leer el resto en una vista aparte. Si se desactiva, el teléfono decide cuánto mostrar.",
+  "0745fac49ad93431": "Contraer transcripciones en teléfonos vinculados",
   "547a04026e556bbb": "Transcripción",
   "38657e412d1087e0": "voz habla stt descargar whisper parakeet canary moonshine precisión velocidad benchmark idiomas",
   "9bd6e73a2b1ac6a1": "Hardware de transcripción y descarga del modelo",

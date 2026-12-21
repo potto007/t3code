@@ -133,3 +133,7 @@ export function useVoiceCaptions() {
 export function readCaptionGrant() {
   return readLocalStorageValue(CAPTIONS_KEY, null, CaptionGrant);
 }
+
+export function useCollapsePhoneTranscripts() {
+  return useLocalStorage("t3code:collapse-phone-transcripts:v1", false, Schema.Boolean);
+}
