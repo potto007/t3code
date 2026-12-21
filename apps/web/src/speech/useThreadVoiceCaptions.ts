@@ -183,6 +183,67 @@ export function useThreadVoiceCaptions(
   }, [destination, environmentId, projectId, projectWords, rows]);
 }
 
+function publishCaptionIndex(
+  environmentId: EnvironmentId,
+  prepared: Parameters<typeof publishVoiceCaptions>[0],
+  enabled: boolean,
+  label: string,
+) {
+  const grant = readCaptionGrant();
+  const controller = new AbortController();
+  const pending = new Map<string, VoiceCaptionBatch["captions"][number]>();
+  const known = new Map<string, string>();
+  let reset = true;
+  let publishing = false;
+  let timer: number | undefined;
+  const canSend = () => !controller.signal.aborted && readCaptionGrant() === grant;
+  async function flush() {
+    if (publishing || !canSend()) return;
+    window.clearTimeout(timer);
+    publishing = true;
+    try {
+      while ((reset || pending.size) && canSend()) {
+        const captions = Array.from(pending.values()).slice(0, 32);
+        const accepted = await runEnvironmentSpeech(
+          publishVoiceCaptions(prepared, { reset, captions }, canSend),
+          { signal: controller.signal },
+        );
+        if (!accepted) return;
+        reset = false;
+        for (const row of captions)
+          if (pending.get(row.recordingId) === row) pending.delete(row.recordingId);
+      }
+    } catch {
+      if (canSend()) timer = window.setTimeout(() => void flush(), 5000);
+    } finally {
+      publishing = false;
+    }
+  }
+  const unsubscribe = followCaptionIndex((index) => {
+    if (enabled && grant) {
+      for (const row of index.values()) {
+        if (
+          typeof row === "string" ||
+          row.environmentId !== environmentId ||
+          row.text.length > 32768 ||
+          row.recordingId.length > 512
+        )
+          continue;
+        const { messageId, threadId, recordingId, text } = row;
+        if (known.get(recordingId) === text) continue;
+        known.set(recordingId, text);
+        pending.set(recordingId, { messageId, threadId, recordingId, text, label });
+      }
+    }
+    void flush();
+  });
+  return () => {
+    unsubscribe();
+    controller.abort();
+    window.clearTimeout(timer);
+  };
+}
+
 function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
   const [enabled] = useVoiceCaptions();
   const host = useIsClientHostEnvironment(environmentId);
@@ -202,59 +263,7 @@ function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
       connection._tag === "None"
     )
       return;
-    const prepared = connection.value;
-    const grant = readCaptionGrant();
-    const controller = new AbortController();
-    const pending = new Map<string, VoiceCaptionBatch["captions"][number]>();
-    const known = new Map<string, string>();
-    let reset = true;
-    let publishing = false;
-    let timer: number | undefined;
-    const canSend = () => !controller.signal.aborted && readCaptionGrant() === grant;
-    async function flush() {
-      if (publishing || !canSend()) return;
-      publishing = true;
-      try {
-        while ((reset || pending.size) && canSend()) {
-          const captions = Array.from(pending.values()).slice(0, 32);
-          const accepted = await runEnvironmentSpeech(
-            publishVoiceCaptions(prepared, { reset, captions }, canSend),
-            { signal: controller.signal },
-          );
-          if (!accepted) return;
-          reset = false;
-          for (const row of captions)
-            if (pending.get(row.recordingId) === row) pending.delete(row.recordingId);
-        }
-      } catch {
-        if (canSend()) timer = window.setTimeout(() => void flush(), 5000);
-      } finally {
-        publishing = false;
-      }
-    }
-    const unsubscribe = followCaptionIndex((index) => {
-      if (enabled && grant) {
-        for (const row of index.values()) {
-          if (
-            typeof row === "string" ||
-            row.environmentId !== environmentId ||
-            row.text.length > 32768 ||
-            row.recordingId.length > 512
-          )
-            continue;
-          const { messageId, threadId, recordingId, text } = row;
-          if (known.get(recordingId) === text) continue;
-          known.set(recordingId, text);
-          pending.set(recordingId, { messageId, threadId, recordingId, text, label });
-        }
-      }
-      void flush();
-    });
-    return () => {
-      unsubscribe();
-      controller.abort();
-      window.clearTimeout(timer);
-    };
+    return publishCaptionIndex(environmentId, connection.value, enabled, label);
   }, [allowed, connection, enabled, environmentId, host, label, supported]);
 }
 
