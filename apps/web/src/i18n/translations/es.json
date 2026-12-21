@@ -5,7 +5,7 @@
   "50b334d6f70f8d11": "Audio original",
   "e9f78abad8e2c5b8": "Elige un modelo de dictado en este dispositivo para transcribir el audio sin procesar.",
   "51149a40be836b3c": "Descarga el modelo seleccionado para transcribir el audio sin procesar.",
-  "06585c32e28b13fc": "Transcripción · Fuera del contexto del modelo",
+  "cfd8ba8e5b499076": "Transcripción · Excluida del contexto del modelo",
   "e85a49dc2bbcc456": "Lee y busca transcripciones aquí y en los teléfonos vinculados. El agente solo recibe la grabación original.",
   "4d58a6173f95d474": "Transcribe automáticamente las grabaciones, incluidas las que envíes desde el teléfono. Solo puedes buscar las transcripciones en este dispositivo y no se envían al agente.",
   "153d2142531f9f22": "Transcribir el audio sin procesar localmente",

@@ -16,7 +16,7 @@ Dictation is the default. It still applies to other editors and models that don�
 
 On web or desktop, choose a **Transcribe with** destination on this computer and download the selected model if needed. Turn on **Raw audio** and **Transcribe raw audio locally**. New recordings are transcribed in the background. Sending never waits for the caption. Use **Show more** to expand a long transcript or **Copy transcript** to copy the full text.
 
-The **Transcript · Not in model context** label applies to the text beneath the recording. The agent still gets the audio.
+The **Transcript · Excluded from model context** label applies to the text beneath the recording. The agent still gets the audio.
 
 Search for a word in **Search threads** or the command palette. Select a message result to jump to the recording. **Find in thread** also highlights words in captions and expands a long caption to reveal the match.
 

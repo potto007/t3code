@@ -94,7 +94,7 @@ function textOf(value: SavedCaption | undefined) {
 
 export function useVoiceCaptionLabel() {
   const gt = useGT();
-  return gt`Transcript · Not in model context`;
+  return gt`Transcript · Excluded from model context`;
 }
 
 export function useCaptionText(key: string) {

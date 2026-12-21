@@ -270,7 +270,7 @@ describe("V2 thread find", () => {
         threadId,
         messageId: voice.messageId,
         recordingId: "voice_file",
-        label: "Transcript · Not in model context",
+        label: "Transcript · Excluded from model context",
         text: "Meet at the orchard",
       };
       const captions = new Map([[threadId, new Map([[row.messageId, [row]]])]]);
@@ -278,7 +278,7 @@ describe("V2 thread find", () => {
       const display = MobileVoiceCaptions.present(captions.get(threadId));
       assert.equal(
         display.message(message).text,
-        "typed\n\n**Transcript · Not in model context**\n\nMeet at the orchard",
+        "typed\n\n**Transcript · Excluded from model context**\n\nMeet at the orchard",
       );
       assert.deepEqual(display.item(recorded), {
         ...recorded,
