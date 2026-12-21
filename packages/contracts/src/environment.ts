@@ -247,6 +247,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */
+  mobileVoiceCaptions: Schema.optionalKey(Schema.Boolean),
   voiceTranscription: Schema.optionalKey(Schema.Boolean),
   cloudVoiceTranscription: Schema.optionalKey(Schema.Boolean),
   /** Server reads 16-bit PCM voice uploads; older servers read only Float32 and reject them. */

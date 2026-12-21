@@ -5,6 +5,7 @@ import {
   MessageId,
   OrchestrationThreadSearchSource,
   OrchestrationV2AppThreadJson,
+  OrchestrationV2ConversationMessageJson,
   OrchestrationV2ThreadOpens,
   ThreadLinkedPullRequest,
   ThreadIssueLink,
@@ -17,6 +18,7 @@ import {
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as MobileVoiceCaptions from "./MobileVoiceCaptions.ts";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -623,6 +625,29 @@ export const make = Effect.gen(function* () {
     execute: (request) => messageHitsQuery(sql, request),
   });
 
+  const captionRows = SqlSchema.findAll({
+    Request: Schema.Struct({ ids: TokenList }),
+    Result: Schema.Struct({
+      projectId: ProjectId,
+      message: Schema.fromJsonString(OrchestrationV2ConversationMessageJson),
+      createdAt: IsoDateTime,
+    }),
+    execute: ({ ids }) => sql`
+      SELECT threads.project_id AS projectId, messages.payload_json AS message, messages.created_at AS createdAt
+      FROM json_each(${ids}) AS wanted
+      CROSS JOIN orchestration_v2_projection_messages AS messages ON messages.message_id=wanted.value
+      JOIN orchestration_v2_projection_threads AS threads ON threads.thread_id=messages.thread_id
+      JOIN projection_projects AS projects ON projects.project_id=threads.project_id
+      LEFT JOIN orchestration_v2_projection_runs AS runs ON runs.run_id=messages.run_id
+      WHERE messages.role='user' AND projects.deleted_at IS NULL AND ${searchableThreadCondition(sql, "threads")}
+        AND runs.status IS NOT 'rolled_back'
+        AND EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items AS items
+          WHERE items.thread_id=messages.thread_id AND items.type IN ('user_message','assistant_message')
+          AND json_valid(items.payload_json) AND json_extract(items.payload_json,'$.messageId')=+messages.message_id
+          AND items.status!='pending')
+    `,
+  });
+
   const threadOpens = SqlSchema.findAll({
     Request: Schema.Struct({ threadIds: TokenList }),
     Result: ThreadOpensRow,
@@ -739,11 +764,43 @@ export const make = Effect.gen(function* () {
         `;
         const messageSearch = buildMessageSearch(input.query, index.length > 0);
         if (messageSearch === null) return [];
-        return yield* searchRows({
+        const hits = yield* searchRows({
           ...messageSearch,
           projectIds: input.projectIds,
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
         });
+        const captions = yield* MobileVoiceCaptions.SearchCaptions;
+        if (!captions?.size) return hits;
+        const score = messageMatcher(input.query);
+        const ids: MessageId[] = [];
+        for (const [threadId, messages] of captions) {
+          if (input.excludedThreadIds?.has(threadId)) continue;
+          for (const [id, lines] of messages)
+            if (lines.some((line) => score(line.text))) ids.push(id);
+        }
+        if (!ids.length) return hits;
+        const rows: Array<typeof SearchRow.Type> = [...hits];
+        for (const { message, projectId, createdAt } of yield* captionRows({ ids })) {
+          if (input.projectIds && !input.projectIds.includes(projectId)) continue;
+          const shown = MobileVoiceCaptions.present(captions.get(message.threadId)).message(
+            message,
+          );
+          if (shown === message) continue;
+          const previous = rows.findIndex(
+            (hit) => hit.threadId === message.threadId && hit.messageId === message.id,
+          );
+          if (previous !== -1) rows.splice(previous, 1);
+          rows.push({
+            threadId: message.threadId,
+            projectId,
+            messageId: message.id,
+            source: "user",
+            text: previous === -1 ? shown.text.slice(message.text.length).trim() : shown.text,
+            hasSearchText: 1,
+            messageCreatedAt: createdAt,
+          });
+        }
+        return rows;
       }),
     );
     const best = new Map<ThreadId, Hit>();

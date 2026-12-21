@@ -65,6 +65,7 @@ import {
   DpopFailureReason,
   AuthSessionId,
   ForwardCompatibleOptional,
+  MessageId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -466,6 +467,7 @@ const EnvironmentProjectMutationErrors = [
 ] as const;
 
 export interface EnvironmentSessionPrincipalShape {
+  readonly mobileClient?: boolean;
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
@@ -826,7 +828,28 @@ const EnvironmentOrchestrationThreadHistoryErrors = [
   EnvironmentInternalError,
 ] as const;
 
+export const VoiceCaptionBatch = Schema.Struct({
+  reset: Schema.Boolean,
+  captions: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      messageId: MessageId,
+      recordingId: Schema.NonEmptyString.check(Schema.isMaxLength(512)),
+      text: Schema.NonEmptyString.check(Schema.isMaxLength(32768)),
+    }),
+  ).check(Schema.isMaxLength(64)),
+});
+export type VoiceCaptionBatch = typeof VoiceCaptionBatch.Type;
+
 class EnvironmentOrchestrationHttpApi extends HttpApiGroup.make("orchestration")
+  .add(
+    HttpApiEndpoint.post("publishVoiceCaptions", "/api/orchestration/voice-captions", {
+      headers: OptionalBearerHeaders,
+      payload: VoiceCaptionBatch,
+      success: Schema.Boolean,
+      error: EnvironmentOrchestrationThreadHistoryErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
   .add(
     HttpApiEndpoint.get("shellSnapshot", "/api/orchestration/shell", {
       headers: OrchestrationProtocolHeaders,

@@ -92,6 +92,7 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import {
+  useEnvironment,
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
   usePrimaryEnvironmentId,
@@ -1448,6 +1449,9 @@ function CaptionImport() {
 export function VoiceSettingsPanel() {
   const [rawAudio, setRawAudio] = useRawAudioChoice();
   const [captions, setCaptions] = useVoiceCaptions();
+  const primary = useEnvironment(usePrimaryEnvironmentId());
+  const shareCaptions =
+    window.desktopBridge && primary?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -1880,7 +1884,9 @@ export function VoiceSettingsPanel() {
               ? gt`Choose a dictation model on this device to caption raw audio.`
               : model?.state === "missing-model"
                 ? gt`Download the selected model to caption raw audio.`
-                : gt`Automatically caption recordings, including those sent from your phone. Captions are searchable only on this device and aren’t sent to the agent.`
+                : shareCaptions
+                  ? gt`Read and search captions here and on paired phones. The agent receives only the original recording.`
+                  : gt`Automatically caption recordings, including those sent from your phone. Captions are searchable only on this device and aren’t sent to the agent.`
           }
           control={
             <div className="flex items-center gap-2">

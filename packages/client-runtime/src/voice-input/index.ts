@@ -35,6 +35,7 @@ export {
   selectEnvironmentSpeechModel,
   prewarmEnvironmentSpeech,
   unloadEnvironmentSpeechModel,
+  publishVoiceCaptions,
   transcribeEnvironmentPcm,
   updateEnvironmentSpeechAcceleration,
   updateEnvironmentSpeechModelUnloadTimeout,

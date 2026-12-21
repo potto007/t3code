@@ -1,3 +1,7 @@
+import { publishVoiceCaptions } from "@t3tools/client-runtime/voice-input";
+import { AuthOrchestrationOperateScope, type VoiceCaptionBatch } from "@t3tools/contracts";
+import { followCaptionIndex } from "./voiceCaptionIndex";
+import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
@@ -20,10 +24,10 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { useVisibleThreadShells } from "../state/entities";
-import { usePrimaryEnvironmentId } from "../state/environments";
+import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { captionMessagesRead } from "../state/orchestration";
 import { useAtomCommand } from "../state/use-atom-command";
-import { environmentSession } from "../state/session";
+import { environmentSession, useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useVoiceTranscriptionDestination } from "./useEnvironmentSpeechInput";
 import { indexRecording } from "./voiceCaptions";
 import { readCaptionGrant, useVoiceCaptions } from "./voiceConsent";
@@ -179,8 +183,83 @@ export function useThreadVoiceCaptions(
   }, [destination, environmentId, projectId, projectWords, rows]);
 }
 
+function useMobileVoiceCaptions(environmentId: EnvironmentId | null) {
+  const [enabled] = useVoiceCaptions();
+  const host = useIsClientHostEnvironment(environmentId);
+  const supported =
+    useEnvironment(environmentId)?.serverConfig?.environment.capabilities.mobileVoiceCaptions;
+  const allowed = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const connection = usePreparedConnection(environmentId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- repopulate the paired phone view after a backend restart and send only new captions thereafter
+  useEffect(() => {
+    if (
+      !window.desktopBridge ||
+      !supported ||
+      !environmentId ||
+      !host ||
+      !allowed ||
+      connection._tag === "None"
+    )
+      return;
+    const prepared = connection.value;
+    const grant = readCaptionGrant();
+    const controller = new AbortController();
+    const pending = new Map<string, VoiceCaptionBatch["captions"][number]>();
+    const known = new Map<string, string>();
+    let reset = true;
+    let publishing = false;
+    let timer: number | undefined;
+    const canSend = () => !controller.signal.aborted && readCaptionGrant() === grant;
+    async function flush() {
+      if (publishing || !canSend()) return;
+      publishing = true;
+      try {
+        while ((reset || pending.size) && canSend()) {
+          const captions = Array.from(pending.values()).slice(0, 32);
+          const accepted = await runEnvironmentSpeech(
+            publishVoiceCaptions(prepared, { reset, captions }, canSend),
+            { signal: controller.signal },
+          );
+          if (!accepted) return;
+          reset = false;
+          for (const row of captions)
+            if (pending.get(row.recordingId) === row) pending.delete(row.recordingId);
+        }
+      } catch {
+        if (canSend()) timer = window.setTimeout(() => void flush(), 5000);
+      } finally {
+        publishing = false;
+      }
+    }
+    const unsubscribe = followCaptionIndex((index) => {
+      if (enabled && grant) {
+        for (const row of index.values()) {
+          if (
+            typeof row === "string" ||
+            row.environmentId !== environmentId ||
+            row.text.length > 32768 ||
+            row.recordingId.length > 512
+          )
+            continue;
+          const { messageId, threadId, recordingId, text } = row;
+          if (known.get(recordingId) === text) continue;
+          known.set(recordingId, text);
+          pending.set(recordingId, { messageId, threadId, recordingId, text });
+        }
+      }
+      void flush();
+    });
+    return () => {
+      unsubscribe();
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [allowed, connection, enabled, environmentId, host, supported]);
+}
+
 export function IncomingVoiceCaptions({ active }: { active: ScopedThreadRef | null }) {
   const environmentId = usePrimaryEnvironmentId();
+  useMobileVoiceCaptions(environmentId);
   const destination = useCaptionDestination(environmentId);
   const shells = useVisibleThreadShells(destination !== null);
   const settings = usePrimarySettings();

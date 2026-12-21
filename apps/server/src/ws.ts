@@ -228,6 +228,7 @@ import {
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as MobileVoiceCaptions from "./orchestration-v2/MobileVoiceCaptions.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
@@ -1517,6 +1518,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       readonly acceptHistoryGap?: boolean;
     },
     preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
+    display?: ReturnType<typeof MobileVoiceCaptions.present>,
   ) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
@@ -1527,7 +1529,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
-      const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
+      const presented = display ? Stream.map(stream, display.event) : stream;
+      const withDeltas = textDeltas ? withLiveTextDeltas(presented) : presented;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
         : withDeltas;
@@ -1639,9 +1642,11 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       if (preloadAdapter)
         yield* preloadAdapter(snapshot.projection.thread.modelSelection.instanceId);
       const { snapshotSequence } = snapshot;
+      const view = display ? display.projection(snapshot.projection) : snapshot.projection;
       const snapshotItem = useBoundedSnapshot
         ? buildBoundedThreadStreamSnapshot({
             ...snapshot,
+            projection: view,
             compactTurnItems: input.acceptCompactTurnItems === true,
             dedupeBodies,
             compactIds: input.acceptCompactIds === true,
@@ -1649,7 +1654,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
             pruneOffWindowMessages,
           })
         : (() => {
-            const projection = projectThreadProjectionForWire(snapshot.projection, {
+            const projection = projectThreadProjectionForWire(view, {
               compactItemBodies,
             });
             return {
@@ -2975,12 +2980,16 @@ export const layerAuthAccessWsRpc = (currentSessionId: AuthSessionId) =>
     }),
   );
 
+const mobileRead = Context.Reference<boolean>("t3/ws/mobileRead", { defaultValue: () => false });
 export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
+    const captions = (yield* mobileRead)
+      ? Option.getOrUndefined(yield* Effect.serviceOption(MobileVoiceCaptions.MobileVoiceCaptions))
+      : undefined;
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
     // Rows the shell can omit, read with the same snapshot sequence the shell uses.
@@ -3128,7 +3137,29 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
         Stream.unwrap(
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(threadViewers.view(input.threadId)),
-            Effect.andThen(subscribeOrchestrationV2Thread(input, providers.preloadAdapter)),
+            Effect.andThen(() => {
+              if (!captions?.enabled)
+                return subscribeOrchestrationV2Thread(input, providers.preloadAdapter);
+              // A new caption has no orchestration sequence. Refresh the bounded view on a
+              // change instead of synthesizing a message event or advancing the replay cursor.
+              let initial = true;
+              return Effect.succeed(
+                captions.changes(input.threadId).pipe(
+                  Stream.switchMap((thread) => {
+                    const { afterSequence: _after, ...fresh } = input;
+                    const resume = initial && !thread;
+                    initial = false;
+                    return Stream.unwrap(
+                      subscribeOrchestrationV2Thread(
+                        resume ? input : fresh,
+                        providers.preloadAdapter,
+                        thread ? MobileVoiceCaptions.present(thread) : undefined,
+                      ),
+                    );
+                  }),
+                ),
+              );
+            }),
           ),
         ),
       [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
@@ -3336,7 +3367,9 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
-    layerOrchestrationReadWsRpc,
+    currentSession.mobileClient || clientAnalyticsProps.surface === "mobile"
+      ? layerOrchestrationReadWsRpc.pipe(Layer.provide(Layer.succeed(mobileRead, true)))
+      : layerOrchestrationReadWsRpc,
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,
@@ -3362,6 +3395,20 @@ const layerWsRpc = (
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
         const threadSearch = yield* ThreadSearch.ThreadSearch;
+        const mobileCaptions =
+          currentSession.mobileClient || clientAnalyticsProps.surface === "mobile"
+            ? Option.getOrUndefined(
+                yield* Effect.serviceOption(MobileVoiceCaptions.MobileVoiceCaptions),
+              )
+            : undefined;
+        const withCaptions = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          mobileCaptions
+            ? Effect.provideServiceEffect(
+                effect,
+                MobileVoiceCaptions.SearchCaptions,
+                mobileCaptions.current,
+              )
+            : effect;
 
         const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
@@ -3641,6 +3688,15 @@ const layerWsRpc = (
             nativeChildWork.getNativeChildWork(input),
           [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
             threadManagement.getTurnItem(input).pipe(
+              Effect.flatMap(({ item }) =>
+                Effect.gen(function* () {
+                  if (!mobileCaptions || item?.type !== "user_message") return { item };
+                  const index = yield* mobileCaptions.current;
+                  return {
+                    item: MobileVoiceCaptions.present(index.get(input.threadId)).item(item),
+                  };
+                }),
+              ),
               Effect.mapError(
                 (cause) =>
                   new OrchestrationV2GetThreadProjectionError({
@@ -3672,19 +3728,34 @@ const layerWsRpc = (
             ),
           [ORCHESTRATION_V2_WS_METHODS.searchThread]: (input) =>
             resolveSearchThreadInput(input).pipe(
-              Effect.flatMap((resolved) => threadManagement.searchThread(resolved)),
+              Effect.flatMap((resolved) => withCaptions(threadManagement.searchThread(resolved))),
               Effect.mapError((cause) => new OrchestrationV2SearchThreadError({ cause })),
             ),
           [ORCHESTRATION_V2_WS_METHODS.searchThreadStream]: (input) =>
             Stream.unwrap(
               resolveSearchThreadInput(input).pipe(
-                Effect.map((resolved) => threadManagement.searchThreadStream(resolved)),
+                Effect.map((resolved) => {
+                  const stream = threadManagement.searchThreadStream(resolved);
+                  return mobileCaptions
+                    ? Stream.unwrap(
+                        mobileCaptions.current.pipe(
+                          Effect.map((index) =>
+                            Stream.provideService(
+                              stream,
+                              MobileVoiceCaptions.SearchCaptions,
+                              index,
+                            ),
+                          ),
+                        ),
+                      )
+                    : stream;
+                }),
               ),
             ).pipe(Stream.mapError((cause) => new OrchestrationV2SearchThreadError({ cause }))),
           [ORCHESTRATION_V2_WS_METHODS.searchThreads]: (input) =>
             ThreadSearch.searchThreadsWithOlderSettledRows({
               request: input,
-              search: threadSearch.search,
+              search: (request) => withCaptions(threadSearch.search(request)),
               searchOlderSettled: threadSearch.searchOlderSettled,
               sql,
               readThreads: (threadIds) =>

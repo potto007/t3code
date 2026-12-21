@@ -25,6 +25,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as MobileVoiceCaptions from "./MobileVoiceCaptions.ts";
 import { JAVASCRIPT_TRIM_WHITESPACE } from "./deferredCommandMessage.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
 import {
@@ -519,7 +520,16 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
   const searchThreadStream = (input: OrchestrationV2SearchThreadInput) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const { scans, rendered: renderedSnapshot, ...textCache } = yield* RcRef.get(findCaches);
+        const cached = yield* RcRef.get(findCaches);
+        const captions = (yield* MobileVoiceCaptions.SearchCaptions)?.get(input.threadId);
+        const display = captions ? MobileVoiceCaptions.present(captions) : undefined;
+        const {
+          scans,
+          rendered: renderedSnapshot,
+          ...textCache
+        } = display
+          ? { ...cached, scans: new Map() as CompletedScans, rendered: { current: undefined } }
+          : cached;
         // Release SQLite before decoding and parsing. Both frames describe one snapshot.
         const data = yield* snapshot(input, scans, renderedSnapshot);
         if (data.result) return Stream.succeed(data.result);
@@ -589,7 +599,12 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             rendered = card;
           } else {
             const decoded = yield* decode(row);
-            const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
+            const key = textKey(
+              display ? display.item(decoded.item) : decoded.item,
+              cwd,
+              input.skills ?? [],
+              input.theme,
+            );
             const segments =
               decoded.item.type === "assistant_message" &&
               row.emptyText &&

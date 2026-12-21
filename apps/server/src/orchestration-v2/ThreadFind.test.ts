@@ -26,6 +26,8 @@ import * as Statement from "effect/sql/Statement";
 import * as Tracer from "effect/Tracer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as MobileVoiceCaptions from "./MobileVoiceCaptions.ts";
+import * as ThreadSearch from "./ThreadSearch.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as EventStore from "./EventStore.ts";
@@ -219,6 +221,82 @@ const tracePayloadLoads = () => {
 };
 
 describe("V2 thread find", () => {
+  it.effect("keeps mobile caption hits out of the original projection and ordinary searches", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const voice = item("recording", 1, "typed", "user_message");
+      assert.isTrue(voice.type === "user_message");
+      if (voice.type !== "user_message") return;
+      const attachments = [
+        {
+          type: "file" as const,
+          id: "voice_file",
+          name: "Voice.wav",
+          mimeType: "audio/wav",
+          sizeBytes: 32044,
+        },
+      ];
+      const message = {
+        id: voice.messageId,
+        threadId,
+        runId,
+        nodeId: null,
+        role: "user" as const,
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        text: voice.text,
+        attachments,
+        streaming: false,
+        createdAt: at(1),
+        updatedAt: at(1),
+      };
+      yield* commit([
+        {
+          id: EventId.make("message:recording"),
+          type: "message.updated",
+          threadId,
+          occurredAt: at(1),
+          payload: message,
+        },
+      ]);
+      const recorded = { ...voice, attachments };
+      yield* putItems([recorded]);
+      const query = "orchard";
+      const find = projection.searchThread({ threadId, query });
+      const all = search.search({ query });
+      assert.equal((yield* find).totalMatches, 0);
+      const row = {
+        threadId,
+        messageId: voice.messageId,
+        recordingId: "voice_file",
+        text: "Meet at the orchard",
+      };
+      const captions = new Map([[threadId, new Map([[row.messageId, [row]]])]]);
+      const mobile = Effect.provideService(MobileVoiceCaptions.SearchCaptions, captions);
+      const display = MobileVoiceCaptions.present(captions.get(threadId));
+      assert.equal(display.message(message).text, "typed\n\nMeet at the orchard");
+      assert.equal(display.item(recorded).type, "user_message");
+      assert.equal(display.message({ ...message, attachments: [] }).text, "typed");
+      assert.equal((yield* find.pipe(mobile)).totalMatches, 1);
+      const result = yield* all.pipe(mobile);
+      assert.deepEqual(
+        result.matches.map((hit) => hit.threadId),
+        [threadId],
+      );
+      assert.equal((yield* find).totalMatches, 0);
+      assert.deepEqual((yield* all).matches, []);
+      assert.equal(message.text, "typed");
+      assert.equal(voice.text, "typed");
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerTest,
+          ThreadSearch.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        ),
+      ),
+    ),
+  );
   it.effect("returns bounded navigation counts around the selection, including wraparound", () =>
     Effect.gen(function* () {
       const projection = yield* setup;

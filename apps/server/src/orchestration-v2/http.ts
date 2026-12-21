@@ -1,8 +1,10 @@
 import {
   AuthOrchestrationReadScope,
+  AuthOrchestrationOperateScope,
   EnvironmentHttpApi,
   OrchestrationV2ThreadBoundedSnapshot,
   type OrchestrationProjectShell,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
@@ -37,6 +39,8 @@ import {
   type DeferredWorkMode,
 } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as MobileVoiceCaptions from "./MobileVoiceCaptions.ts";
+import * as Option from "effect/Option";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
   loadShellUnlessResumable,
@@ -76,6 +80,17 @@ export const layer = HttpApiBuilder.group(
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     const digest = yield* Digest.Digest;
+    const captions = Option.getOrUndefined(
+      yield* Effect.serviceOption(MobileVoiceCaptions.MobileVoiceCaptions),
+    );
+    const presentation = Effect.fn("MobileVoiceCaptions.presentation")(function* (
+      threadId: ThreadId,
+    ) {
+      const caller = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+      return MobileVoiceCaptions.present(
+        caller.mobileClient && captions ? (yield* captions.current).get(threadId) : undefined,
+      );
+    });
 
     const enrichProjectShells = Effect.fn("http.orchestration.enrichProjectShells")(
       (projects: ReadonlyArray<OrchestrationProjectShell>) =>
@@ -212,6 +227,14 @@ export const layer = HttpApiBuilder.group(
 
     return handlers
       .handle(
+        "publishVoiceCaptions",
+        Effect.fn("environment.orchestration.publishVoiceCaptions")(function* (args) {
+          const caller = yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          if (!captions || caller.subject !== "desktop-bootstrap") return false;
+          return yield* captions.publish(args.payload);
+        }),
+      )
+      .handle(
         "shellSnapshot",
         Effect.fn("environment.orchestration.shellSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
@@ -228,7 +251,7 @@ export const layer = HttpApiBuilder.group(
         "threadSnapshot",
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const display = yield* presentation(args.params.threadId);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
@@ -236,7 +259,7 @@ export const layer = HttpApiBuilder.group(
             Effect.flatMap((snapshot) =>
               encodeThreadSnapshotBody({
                 snapshotSequence: snapshot.snapshotSequence,
-                projection: snapshot.projection,
+                projection: display.projection(snapshot.projection),
               }).pipe(
                 // The same defect, and the same empty 500, as a failed response encoding.
                 Effect.catch((cause) =>
@@ -278,7 +301,7 @@ export const layer = HttpApiBuilder.group(
         "threadBoundedSnapshot",
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const display = yield* presentation(args.params.threadId);
           const deferWork = args.query.deferWork === "1";
           const compactTurnItems = args.query.compactTurnItems === "1";
           const dedupeBodies = args.query.dedupeBodies === "1";
@@ -294,7 +317,7 @@ export const layer = HttpApiBuilder.group(
             args.query.historyGap === "1",
           ).pipe(traceLocalHandlerWork);
           const bounded = buildBoundedThreadProjection({
-            projection: snapshot.projection,
+            projection: display.projection(snapshot.projection),
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
             detachedPrompt: snapshot.detachedPrompt,
@@ -337,7 +360,7 @@ export const layer = HttpApiBuilder.group(
         "threadHistoryPage",
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const display = yield* presentation(args.params.threadId);
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));
           if (Result.isFailure(decoded)) {
             const cause = decoded.failure;
@@ -368,6 +391,7 @@ export const layer = HttpApiBuilder.group(
               args.query.throughStart === "1",
             )
             .pipe(
+              Effect.map(display.page),
               Effect.map((page) => {
                 const compacted =
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;

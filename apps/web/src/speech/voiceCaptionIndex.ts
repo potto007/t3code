@@ -128,3 +128,10 @@ export async function importCaptions(file: File, environmentId: EnvironmentId) {
   useCaptions.setState((entries) => new Map([...entries, ...batch]), true);
   return batch.size;
 }
+
+export function followCaptionIndex(onChange: (value: Captions) => void) {
+  const unsubscribe = useCaptions.subscribe(onChange);
+  void loadCaptions();
+  onChange(useCaptions.getState());
+  return unsubscribe;
+}

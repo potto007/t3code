@@ -115,6 +115,7 @@ export const clientSessionLabel = (client: AuthClientMetadata | undefined): stri
     "T3 Code client");
 
 export interface AuthenticatedSession {
+  readonly mobileClient?: boolean;
   readonly sessionId: AuthSessionId;
   readonly subject: string;
   readonly method: ServerAuthSessionMethod;
@@ -884,6 +885,9 @@ export const make = Effect.gen(function* () {
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
       Effect.map((session) => ({
+        ...(session.client.deviceType === "mobile" || session.client.deviceType === "tablet"
+          ? { mobileClient: true }
+          : {}),
         sessionId: session.sessionId,
         subject: session.subject,
         method: session.method,

@@ -23,6 +23,7 @@ import type {
   SpeechAcceleration,
   SpeechModelUnloadTimeout,
   SpeechTranscriptionOptions,
+  VoiceCaptionBatch,
   SpeechPostProcessingOptions,
 } from "@t3tools/contracts";
 
@@ -41,14 +42,14 @@ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidErro
 const isCloudSpeechError = Schema.is(CloudSpeechError);
 const isSpeechSynthesisError = Schema.is(SpeechSynthesisError);
 const isOpenRouterSignInError = Schema.is(OpenRouterSignInError);
-type EnvironmentApiClient<G extends "voice" | "auth"> = Effect.Success<
+type EnvironmentApiClient<G extends "voice" | "auth" | "orchestration"> = Effect.Success<
   ReturnType<typeof makeEnvironmentHttpApiGroupClient<G>>
 >;
 
 const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(function* <
   A,
   E,
-  G extends "voice" | "auth",
+  G extends "voice" | "auth" | "orchestration",
 >(input: {
   readonly group: G;
   readonly prepared: PreparedConnection;
@@ -77,6 +78,20 @@ const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(functio
       Effect.suspend(() => (input.canSend?.() === false ? Effect.interrupt : input.run(args))),
   });
 });
+
+export const publishVoiceCaptions = (
+  prepared: PreparedConnection,
+  payload: VoiceCaptionBatch,
+  canSend: () => boolean,
+) =>
+  request({
+    group: "orchestration",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.publishVoiceCaptions(),
+    canSend,
+    run: ({ client, headers }) => client.publishVoiceCaptions({ headers, payload }),
+  });
 
 export const getEnvironmentSpeechStatus = (prepared: PreparedConnection) =>
   request({
