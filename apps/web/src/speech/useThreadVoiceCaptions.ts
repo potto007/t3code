@@ -195,14 +195,14 @@ export function IncomingVoiceCaptions({ active }: { active: ScopedThreadRef | nu
     }
     const captionGrant = readCaptionGrant();
     if (!captionGrant) return;
-    since.current ??= Date.now();
-    const started = since.current;
+    const started = since.current ?? Date.now();
+    since.current = started;
     for (const shell of shells) {
       const at = shell.latestUserAuthoredMessageAt;
       if (
         shell.environmentId !== environmentId ||
         !at ||
-        Date.parse(at) < since.current ||
+        Date.parse(at) < started ||
         checked.current.get(shell.id) === at
       )
         continue;

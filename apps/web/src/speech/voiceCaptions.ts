@@ -123,7 +123,7 @@ export async function indexRecording(
     let text = typeof existing === "string" ? existing : existing?.text;
     const sending = pending.get(key);
     if (!text && sending) text = (await sending) ?? undefined;
-    if (!text && job && !sending) {
+    if (!text && job) {
       const result = queue
         .then(async () => {
           if (readCaptionGrant() !== job.captionGrant || !bindAudioGrant(job.grantId)())
