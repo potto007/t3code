@@ -16,9 +16,6 @@ const Caption = Schema.Struct({
 });
 export type IndexedCaption = typeof Caption.Type;
 export type CaptionLocation = Omit<IndexedCaption, "text">;
-const decodeHistory = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.NonEmptyArray(Caption)),
-);
 const isCaption = Schema.is(Caption);
 
 export function voiceCaptionKey(environmentId: string, recordingId: string) {
@@ -111,28 +108,12 @@ export async function storeCaption(key: string, value: SavedCaption) {
   await loadCaptions();
   const previous = useCaptions.getState().get(key);
   if (previous && typeof value === "string" && typeof previous !== "string") return;
-  useCaptions.setState((entries) => new Map(entries).set(key, value), true);
-  await transaction("readwrite", (store) => store.put(value, key)).catch(() => {});
-}
-
-export async function importCaptions(file: File, environmentId: EnvironmentId) {
-  if (file.size > 16 * 1024 * 1024) throw new Error("Caption file too large");
-  const captions = decodeHistory(await file.text());
-  await loadCaptions();
-  const batch = new Map<string, IndexedCaption>();
-  for (const caption of captions) {
-    if (caption.environmentId !== environmentId || !Number.isFinite(Date.parse(caption.createdAt)))
-      throw new Error("Invalid caption location");
-    const key = voiceCaptionKey(environmentId, caption.recordingId);
-    const previous = useCaptions.getState().get(key);
-    if (typeof previous === "object") continue;
-    batch.set(key, { ...caption, text: previous || caption.text });
-  }
-  await transaction("readwrite", (store) => {
-    for (const [key, caption] of batch) store.put(caption, key);
-  });
-  useCaptions.setState((entries) => new Map([...entries, ...batch]), true);
-  return batch.size;
+  const saved = await transaction("readwrite", (store) => store.put(value, key)).then(
+    () => true,
+    () => false,
+  );
+  if (saved || !previous) useCaptions.setState((entries) => new Map(entries).set(key, value), true);
+  return saved;
 }
 
 export function followCaptionIndex(onChange: (value: Captions) => void) {

@@ -801,6 +801,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Captions"), msg("Transcript")],
   },
   {
+    id: "voice-caption-history",
+    title: msg("Transcribe existing recordings"),
+    to: "/settings/voice",
+    searchTerms: [msg("Captions"), msg("Transcript"), msg("Raw audio")],
+  },
+  {
     id: "voice-collapse-phone-transcripts",
     title: msg("Collapse transcripts on paired phones"),
     to: "/settings/voice",

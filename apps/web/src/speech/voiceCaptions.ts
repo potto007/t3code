@@ -32,11 +32,11 @@ const drafts = new WeakMap<File, Promise<string | null>>();
 const pending = new Map<string, Promise<string | null>>();
 let queue = Promise.resolve();
 
-async function transcribe(job: CaptionJob) {
+async function transcribe(job: CaptionJob, signal?: AbortSignal) {
   const { transcriber, samples, context, grantId, captionGrant } = job;
   const { clientSettings: settings, projectWords, projectName } = context;
   const hasGrant = bindAudioGrant(grantId);
-  const allowed = () => hasGrant() && readCaptionGrant() === captionGrant;
+  const allowed = () => !signal?.aborted && hasGrant() && readCaptionGrant() === captionGrant;
   if (!allowed()) return null;
   const pcm = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
   if (transcriber === "apple") {
@@ -66,10 +66,11 @@ async function transcribe(job: CaptionJob) {
     try {
       const result = await runEnvironmentSpeech(
         transcribeEnvironmentPcm(transcriber, pcm, options, allowed),
+        signal ? { signal } : undefined,
       );
       return allowed() ? result.text : null;
     } catch (error) {
-      if (!isSpeechModelBusyError(error) || attempt >= 6) return null;
+      if (!allowed() || !isSpeechModelBusyError(error) || attempt >= 6) return null;
       await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
     }
   }
@@ -100,43 +101,71 @@ export function saveVoiceCaption(
   });
 }
 
-const indexing = new Set<string>();
+export interface CaptionRun {
+  readonly replace: boolean;
+  readonly signal: AbortSignal;
+  readonly checkModel: () => Promise<void>;
+}
+
+type Outcome = "saved" | "skipped" | "failed";
+const indexing = new Map<string, Promise<Outcome>>();
 
 export async function indexRecording(
   location: CaptionLocation,
   job: Omit<CaptionJob, "samples"> | null,
   readSamples: () => Promise<Float32Array | null>,
-) {
+  run?: CaptionRun,
+): Promise<Outcome> {
   const key = voiceCaptionKey(location.environmentId, location.recordingId);
-  if (indexing.has(key)) return;
-  indexing.add(key);
+  const current = indexing.get(key);
+  if (current) {
+    if (!run) return current;
+    await current;
+  }
+  const work = processRecording().catch(() => "failed" as const);
+  indexing.set(key, work);
   try {
+    return await work;
+  } finally {
+    indexing.delete(key);
+  }
+
+  async function processRecording(): Promise<Outcome> {
     const existing = await savedCaption(key);
+    const previous = typeof existing === "string" ? existing : existing?.text;
     if (
+      !run?.replace &&
       typeof existing === "object" &&
       existing.messageId === location.messageId &&
       existing.runId === location.runId &&
       existing.threadId === location.threadId &&
       existing.projectId === location.projectId
     )
-      return;
-    let text = typeof existing === "string" ? existing : existing?.text;
+      return "skipped";
+    let text = run?.replace ? undefined : previous;
     const sending = pending.get(key);
-    if (!text && sending) text = (await sending) ?? undefined;
+    if (!text && sending && !run?.replace) text = (await sending) ?? undefined;
     if (!text && job) {
       const result = queue
         .then(async () => {
-          if (readCaptionGrant() !== job.captionGrant || !bindAudioGrant(job.grantId)())
+          if (
+            run?.signal.aborted ||
+            readCaptionGrant() !== job.captionGrant ||
+            !bindAudioGrant(job.grantId)()
+          )
             return null;
           const samples = await readSamples();
-          return samples ? transcribe({ ...job, samples }) : null;
+          return samples ? transcribe({ ...job, samples }, run?.signal) : null;
         })
         .catch(() => null);
       queue = result.then(() => {});
       text = (await result)?.trim();
+      if (run && text) await run.checkModel();
     }
-    if (text) await storeCaption(key, { ...location, text });
-  } finally {
-    indexing.delete(key);
+    if (!text || run?.signal.aborted) return "failed";
+    if (run && job && (readCaptionGrant() !== job.captionGrant || !bindAudioGrant(job.grantId)()))
+      return "failed";
+    if (!(await storeCaption(key, { ...location, text }))) return "failed";
+    return previous && !run?.replace ? "skipped" : "saved";
   }
 }

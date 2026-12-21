@@ -57,6 +57,7 @@ async function loadRecording(
   attachmentId: string,
   fileName: string,
   size: number,
+  signal?: AbortSignal,
 ) {
   const minted = await executeAtomQuery(
     appAtomRegistry,
@@ -72,7 +73,7 @@ async function loadRecording(
         },
       },
     }),
-    { label: "voice caption", reportFailure: false, refresh: true },
+    { label: "voice caption", reportFailure: false, refresh: true, ...(signal ? { signal } : {}) },
   );
   const connection = appAtomRegistry.get(
     environmentSession.preparedConnectionValueAtom(environmentId),
@@ -80,7 +81,7 @@ async function loadRecording(
   if (minted._tag !== "Success" || connection._tag === "None") return null;
   const url = resolveAssetUrl(connection.value.httpBaseUrl, minted.value.relativeUrl);
   if (!url) return null;
-  const response = await fetch(url);
+  const response = await fetch(url, signal ? { signal } : undefined);
   if (!response.ok) return null;
   const bytes = await response.arrayBuffer();
   return bytes.byteLength === size ? recordingSamples(bytes) : null;
@@ -92,13 +93,13 @@ type Message = Pick<
 >;
 type Job = Parameters<typeof indexRecording>[1];
 
-function indexMessage(
+export function* messageRecordings(
   environmentId: EnvironmentId,
   projectId: ProjectId,
   message: Message,
   messageId: OrchestrationV2ConversationMessage["id"],
   createdAt: DateTime.Utc,
-  job: Job,
+  signal?: AbortSignal,
 ) {
   if (message.createdBy !== "user" || message.context?.guest) return;
   for (const file of message.attachments) {
@@ -106,8 +107,8 @@ function indexMessage(
     const context = message.context?.records.find(
       (item) => item.kind === "file" && "attachmentId" in item && item.attachmentId === file.id,
     );
-    void indexRecording(
-      {
+    yield {
+      location: {
         environmentId,
         projectId,
         threadId: message.threadId,
@@ -116,13 +117,30 @@ function indexMessage(
         createdAt: DateTime.formatIso(createdAt),
         recordingId: context?.contextId ?? file.id,
       },
-      job,
-      () => loadRecording(environmentId, file.id, file.name, file.sizeBytes),
-    );
+      readSamples: () => loadRecording(environmentId, file.id, file.name, file.sizeBytes, signal),
+    };
   }
 }
 
-function useCaptionDestination(environmentId: EnvironmentId | null) {
+function indexMessage(
+  environmentId: EnvironmentId,
+  projectId: ProjectId,
+  message: Message,
+  messageId: OrchestrationV2ConversationMessage["id"],
+  createdAt: DateTime.Utc,
+  job: Job,
+) {
+  for (const { location, readSamples } of messageRecordings(
+    environmentId,
+    projectId,
+    message,
+    messageId,
+    createdAt,
+  ))
+    void indexRecording(location, job, readSamples);
+}
+
+export function useCaptionDestination(environmentId: EnvironmentId | null) {
   const [enabled] = useVoiceCaptions();
   const local = useIsClientHostEnvironment(environmentId);
   const { localTranscriber, grantId } = useVoiceTranscriptionDestination();

@@ -4,6 +4,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
   type ThreadId,
+  type ProjectId,
   type OrchestrationV2ThreadLinkMetadata,
   type OrchestrationGetTurnDiffResult,
   type OrchestrationV2GetTurnItemInput,
@@ -35,7 +36,28 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ManagedRelayDpopSigner from "../relay/managedRelay.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import type { EnvironmentShellState } from "./shell.ts";
+import { fetchEnvironmentBoundedThreadSnapshot } from "./boundedThreadSnapshotHttp.ts";
+import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
+import { fetchEnvironmentShellSnapshot } from "./shellSnapshotHttp.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
+
+const historyConnection = Effect.gen(function* () {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+  if (Option.isNone(prepared)) {
+    return yield* new EnvironmentRpcUnavailableError({
+      environmentId: supervisor.target.environmentId,
+      ...translatableMessage(msg("The source environment is not connected.")),
+    });
+  }
+  return {
+    prepared: prepared.value,
+    signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
+    remoteAuthorization: yield* Effect.serviceOption(
+      RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+    ),
+  };
+});
 
 export function createOrchestrationEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -127,22 +149,55 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       execute: Effect.fn("orchestration.execute")(function* (input: {
         readonly threadId: ThreadId;
       }) {
-        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-        const prepared = yield* SubscriptionRef.get(supervisor.prepared);
-        if (Option.isNone(prepared)) {
-          return yield* new EnvironmentRpcUnavailableError({
-            environmentId: supervisor.target.environmentId,
-            ...translatableMessage(msg("The source environment is not connected.")),
-          });
-        }
         return yield* fetchEnvironmentThreadTranscript({
-          prepared: prepared.value,
+          ...(yield* historyConnection),
           threadId: input.threadId,
-          signer: yield* Effect.serviceOption(ManagedRelayDpopSigner.ManagedRelayDpopSigner),
-          remoteAuthorization: yield* Effect.serviceOption(
-            RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
-          ),
         });
+      }),
+    }),
+    captionThreads: createEnvironmentCommand(runtime, {
+      label: "environment-data:orchestration:caption-threads",
+      execute: Effect.fn("orchestration.captionThreads")(function* () {
+        const active = yield* fetchEnvironmentShellSnapshot(yield* historyConnection);
+        if ("resumable" in active) return null;
+        const archive = yield* request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {
+          compactShell: true,
+          compactIds: true,
+        });
+        const threads = new Map<ThreadId, ProjectId>();
+        for (const { id, projectId } of [...active.threads, ...archive.threads])
+          threads.set(id, projectId);
+        return threads;
+      }),
+    }),
+    captionPage: createEnvironmentCommand(runtime, {
+      label: "environment-data:orchestration:caption-page",
+      execute: Effect.fn("orchestration.captionPage")(function* (input: {
+        readonly threadId: ThreadId;
+        readonly cursor: string | null;
+      }) {
+        const connection = {
+          ...(yield* historyConnection),
+          threadId: input.threadId,
+          deferTurns: false,
+          timeoutMs: 60_000,
+        };
+        const page =
+          input.cursor === null
+            ? yield* fetchEnvironmentBoundedThreadSnapshot(connection)
+            : yield* fetchEnvironmentThreadHistoryPage({ ...connection, cursor: input.cursor });
+        const rows = "projection" in page ? page.projection.visibleTurnItems : page.items;
+        return {
+          items: rows.flatMap(({ item }) =>
+            item.type === "user_message" &&
+            item.threadId === input.threadId &&
+            item.attachments.length &&
+            !(item.inputIntent === "queued_turn" && item.status === "pending")
+              ? [item]
+              : [],
+          ),
+          cursor: "projection" in page ? page.historyCursor : page.nextCursor,
+        };
       }),
     }),
     v2: {

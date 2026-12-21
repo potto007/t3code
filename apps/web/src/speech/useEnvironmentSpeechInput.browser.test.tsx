@@ -8,8 +8,10 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
   type EnvironmentSpeechModel,
-  type ProjectId,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
@@ -17,7 +19,8 @@ import {
 
 import { act, render, stubGlobal } from "../../test/render";
 import { VoiceCaption } from "../components/chat/VoiceCaption";
-import { saveVoiceCaption, voiceCaptionKey } from "./voiceCaptions";
+import { indexRecording, saveVoiceCaption, voiceCaptionKey } from "./voiceCaptions";
+import { savedCaption, storeCaption } from "./voiceCaptionIndex";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
@@ -733,6 +736,52 @@ it("sends raw audio before its local caption finishes and never captions on a re
     caption.resolve("");
     mocks.committed.mockReset();
     localStorage.removeItem("t3code:voice-raw-audio:v1");
+    localStorage.removeItem("t3code:voice-caption-grant:v1");
+  }
+});
+
+it("keeps the searchable caption until a replacement succeeds", async () => {
+  setup({ destination: "local" });
+  const grant = JSON.parse(localStorage.getItem("t3code:voice-audio-grant:v1")!) as { id: string };
+  const location = {
+    environmentId: EnvironmentId.make("local"),
+    threadId: ThreadId.make("history"),
+    projectId: ProjectId.make("project"),
+    messageId: MessageId.make("message"),
+    runId: null,
+    createdAt: "2026-12-21T00:00:00Z",
+    recordingId: "history-audio",
+  };
+  const key = voiceCaptionKey(location.environmentId, location.recordingId);
+  const job = {
+    grantId: grant.id,
+    captionGrant: "enabled",
+    transcriber: { environmentId: location.environmentId } as PreparedConnection,
+    context: { clientSettings: DEFAULT_CLIENT_SETTINGS, projectWords: [], projectName: null },
+  };
+  const audio = vi.fn(async () => new Float32Array(160));
+  const controller = new AbortController();
+  const run = { replace: true, signal: controller.signal, checkModel: async () => {} };
+  localStorage.setItem("t3code:voice-caption-grant:v1", JSON.stringify(job.captionGrant));
+  try {
+    const original = { ...location, text: "Original" };
+    await storeCaption(key, original);
+    await indexRecording(location, job, audio, { ...run, replace: false });
+    expect(audio).not.toHaveBeenCalled();
+    mocks.caption
+      .mockResolvedValueOnce("  ")
+      .mockResolvedValueOnce("New")
+      .mockResolvedValueOnce("Late");
+    expect(await indexRecording(location, job, audio, run)).toBe("failed");
+    expect(await savedCaption(key)).toEqual(original);
+    expect(await indexRecording(location, job, audio, run)).toBe("saved");
+    await indexRecording(location, job, audio, {
+      ...run,
+      checkModel: async () => controller.abort(),
+    });
+    expect(await savedCaption(key)).toEqual({ ...location, text: "New" });
+  } finally {
+    mocks.caption.mockReset();
     localStorage.removeItem("t3code:voice-caption-grant:v1");
   }
 });

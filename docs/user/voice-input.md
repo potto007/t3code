@@ -20,7 +20,11 @@ The **Transcript (Excluded from Context)** label applies to the text beneath the
 
 Search for a word in **Search threads** or the command palette. Select a message result to jump to the recording. **Find in thread** also highlights words in captions and expands a long caption to reveal the match.
 
-Leave the patched desktop app open to caption incoming phone recordings on its local server. If you sent a recording while the app was closed, open the thread and scroll to that recording. Loading older messages also makes previously saved captions searchable. If you have a local caption history file for this environment, choose **Import captions** in **Settings → Voice** to add it without opening each thread.
+Leave the patched desktop app open to caption incoming phone recordings on its local server. If you sent a recording while the app was closed, open the thread and scroll to that recording. Loading older messages also makes previously saved captions searchable.
+
+To caption older recordings without opening every thread, choose a local model in **Settings → Voice**, enable **Transcribe raw audio locally**, then start **Transcribe existing recordings**. It checks active and archived threads on this device. You can close Settings while it runs.
+
+By default, the scan skips saved captions. To try another local model, select it first and run the scan again with **Replace existing captions** checked. Each successful transcription replaces the previous caption in search and on paired phones. Canceling stops the remaining work and keeps completed changes. Failed recordings keep their previous captions.
 
 By default, the paired phone app decides how much of each transcript to show. For shorter previews, turn on **Settings → Voice → Advanced → Collapse transcripts on paired phones** on the desktop. Tap **Show more** on the phone to read the full transcript, then **Back** to return to the recording. Search covers the full transcript in either mode.
 
