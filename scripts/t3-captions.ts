@@ -13,6 +13,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
@@ -97,6 +98,46 @@ const run = Effect.fn("captions.run")(function* (
   if (Number(exit) !== 0) return yield* new CaptionBuildError({ message });
 });
 
+// Ubuntu's Nightly AppArmor profile applies only to the installed executable.
+// Copying chrome-sandbox into a user-owned build also loses its root ownership.
+const ensureMobileSandbox = Effect.fn("captions.ensureMobileSandbox")(function* (
+  app: string,
+  archive: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const target = path.join(app, "chrome-sandbox");
+  for (const candidate of [
+    path.resolve(archive, "../../chrome-sandbox"),
+    "/usr/lib/chromium/chrome-sandbox",
+    "/usr/lib/chromium-browser/chrome-sandbox",
+    "/opt/google/chrome/chrome-sandbox",
+  ]) {
+    const info = yield* fs.stat(candidate).pipe(Effect.option);
+    if (
+      Option.isNone(info) ||
+      info.value.type !== "File" ||
+      !Option.contains(info.value.uid, 0) ||
+      (info.value.mode & 0o7777) !== 0o4755
+    )
+      continue;
+    if (Option.contains(yield* fs.readLink(target).pipe(Effect.option), candidate)) return;
+    const scratch = yield* fs.makeTempDirectoryScoped({ directory: path.dirname(app) });
+    const link = path.join(scratch, "chrome-sandbox");
+    yield* fs.symlink(candidate, link);
+    yield* fs.rename(link, target);
+    return;
+  }
+  const restricted = yield* fs
+    .readFileString("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+    .pipe(Effect.option);
+  if (Option.isSome(restricted) && restricted.value.trim() === "1")
+    yield* Console.warn(
+      "AppArmor restricts user namespaces and no system Chromium sandbox helper was found. " +
+        "The phone build may fail to open. See docs/user/install-voice-captions.md.",
+    );
+});
+
 const buildMobileHost = Effect.fn("captions.buildMobileHost")(function* (
   stage: string,
   archive: string,
@@ -116,7 +157,7 @@ const buildMobileHost = Effect.fn("captions.buildMobileHost")(function* (
   const resources = path.dirname(archive);
   const install = path.dirname(resources);
   for (const [dir, target, skip] of [
-    [install, app, ["resources"]],
+    [install, app, ["resources", "chrome-sandbox"]],
     [
       resources,
       path.join(app, "resources"),
@@ -164,6 +205,7 @@ const buildMobileHost = Effect.fn("captions.buildMobileHost")(function* (
       }),
     catch: failure,
   });
+  yield* ensureMobileSandbox(app, archive);
   yield* run(
     app,
     path.join(app, "t3code"),
@@ -227,8 +269,10 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
       !options.rebuild &&
       (yield* fs.readFileString(marker)) === key &&
       (yield* fs.exists(path.join(target, options.mobile ? "start" : "index.html")))
-    )
+    ) {
+      if (options.mobile && installed) yield* ensureMobileSandbox(target, installed.archive);
       return target;
+    }
   }
   const previous = path.join(root, options.mobile ? "previous-mobile" : "previous");
   if (yield* fs.exists(previous))
