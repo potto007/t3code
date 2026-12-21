@@ -7,6 +7,8 @@ import type {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useStore } from "zustand";
+import { useCaptionIndex } from "../../speech/voiceCaptionIndex";
+import { captionFindEntries, includeCaptionFind } from "../../speech/voiceCaptionSearch";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -77,18 +79,28 @@ export function useThreadFind({
   const setState = (update: (previous: ThreadFindState) => Partial<ThreadFindState>) =>
     store.setState((previous) => (previous.threadKey === threadKey ? update(previous) : previous));
 
-  const remote = useServerResults(
+  const captions = useCaptionIndex(trackLiveContent);
+  const captionEntries = captionFindEntries(captions, thread, state.query.trim());
+  const start = restart ?? state.start;
+  const offset = restart ? 0 : state.offset;
+  const captionStart = start && captionEntries.get(start.entryId);
+  const localStart = start && captionStart && start.occurrence < captionStart.count;
+  const server = useServerResults(
     isOpen ? thread : null,
     state.query,
-    restart ? 0 : state.offset,
+    localStart ? (offset < 0 ? -1 : 0) : offset,
     requestId,
-    restart ?? state.start,
+    localStart ? undefined : start,
     skills,
     serverSkills,
     providerInstanceId,
     progressive,
     theme,
   );
+  const remote = {
+    ...server,
+    data: includeCaptionFind(server.data, captionEntries, start, offset),
+  };
   const status: "loading" | "error" | null = remote.error
     ? "error"
     : remote.isPending && remote.data === null
@@ -105,7 +117,12 @@ export function useThreadFind({
   const selectedMatch = localSelection?.match ?? remote.data?.match;
   const entryId = selectedMatch?.entryId;
   const runId = selectedMatch?.runId;
-  const occurrence = selectedMatch?.occurrence;
+  const occurrence = selectedMatch
+    ? selectedMatch.occurrence +
+      (activeIndex < (server.data?.totalMatches ?? 0)
+        ? (captionEntries.get(selectedMatch.entryId)?.count ?? 0)
+        : 0)
+    : undefined;
   const counting = remote.data?.complete === false;
   const navigationId = localSelection?.navigationId ?? remote.navigationId;
   const findExpanded = isOpen && state.query.trim().length > 0;

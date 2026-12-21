@@ -2,26 +2,14 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
-import { readVoiceCaption } from "../../speech/voiceCaptions";
+import { useCaptionText } from "../../speech/voiceCaptionIndex";
+import { findRevealRef } from "./markdownFindContext";
 import { Button } from "../ui/button";
 import { MessageCopyButton } from "./MessageCopyButton";
 
 export function VoiceCaption({ captionKey }: { captionKey: string }) {
-  const [caption, setCaption] = useState<{ key: string; text: string } | null>(null);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolve the pending transcription or its IndexedDB entry for this recording
-  useEffect(() => {
-    let active = true;
-    void readVoiceCaption(captionKey).then((text) => {
-      if (active && text) setCaption({ key: captionKey, text });
-    });
-    return () => {
-      active = false;
-    };
-  }, [captionKey]);
-
-  if (caption?.key !== captionKey) return null;
-  return <CaptionText key={captionKey} text={caption.text} />;
+  const text = useCaptionText(captionKey);
+  return text ? <CaptionText key={captionKey} text={text} /> : null;
 }
 
 function CaptionText({ text }: { text: string }) {
@@ -37,10 +25,15 @@ function CaptionText({ text }: { text: string }) {
   }, [expanded]);
   return (
     <div className="flex max-w-prose items-start gap-1 rounded-xl bg-message px-3 py-2 text-sm">
-      <div className="min-w-0 flex-1">
+      <div
+        className="min-w-0 flex-1"
+        ref={findRevealRef(() => setExpanded(true))}
+        data-thread-find-fold={expanded ? undefined : ""}
+      >
         <p
           ref={paragraph}
           dir="auto"
+          data-thread-find-text="true"
           className={cn("whitespace-pre-wrap wrap-anywhere", !expanded && "line-clamp-4")}
         >
           {text}

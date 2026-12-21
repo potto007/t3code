@@ -1266,11 +1266,11 @@ function UserTimelineRow({
                             file.downloadable === false ? undefined : () => ctx.onFileOpen(file)
                           }
                         />
-                        {record && (
+                        {duration !== null && (
                           <VoiceCaption
                             captionKey={voiceCaptionKey(
                               ctx.activeThreadEnvironmentId,
-                              record.contextId,
+                              record?.contextId ?? file.id,
                             )}
                           />
                         )}

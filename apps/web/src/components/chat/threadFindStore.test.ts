@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { countThreadSearchOccurrences } from "@t3tools/shared/threadSearch";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -16,6 +16,7 @@ import {
   threadFindStoreOf,
   useThreadFindStore,
 } from "./threadFindStore";
+import { withCaptionMatches } from "../../speech/voiceCaptionSearch";
 import { type ThreadPopout, useThreadPopoutStore } from "../../threadPopoutStore";
 
 const threadRef = scopeThreadRef(EnvironmentId.make("env-1"), ThreadId.make("thread-1"));
@@ -127,6 +128,29 @@ describe("thread find store", () => {
 });
 
 describe("findForMessageMatch", () => {
+  it("keeps a local transcript out of the server find anchor and other environments", () => {
+    const messageId = MessageId.make("recording");
+    const caption = {
+      ...threadRef,
+      projectId: ProjectId.make("project"),
+      messageId,
+      runId: null,
+      recordingId: "wav",
+      createdAt: "2026-12-21T01:00:00.000Z",
+      text: "Private words around a local needle from my phone",
+    };
+    const captions = new Map([[caption.recordingId, caption]]);
+    const search = (environmentId: EnvironmentId) =>
+      withCaptionMatches([], captions, "needle", [environmentId], {});
+    expect(search(EnvironmentId.make("other"))).toEqual([]);
+    const [match] = search(threadRef.environmentId);
+    expect(match?.snippet).toContain("needle");
+    expect(findForMessageMatch(match!, "needle")).toEqual({
+      query: "needle",
+      start: { entryId: messageId, occurrence: 0 },
+    });
+  });
+
   it("keeps the last word's decomposed accent in the find a phrase result opens", () => {
     const find = findForMessageMatch({ snippet: "Le Cafe\u0301 ouvert" }, "le cafe");
     expect(find.query).toBe("Le Cafe\u0301");

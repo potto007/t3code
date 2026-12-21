@@ -94,7 +94,9 @@ import { useTextGenerationTargets } from "../../textGenerators";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
+  usePrimaryEnvironmentId,
 } from "../../state/environments";
+import { importCaptions } from "../../speech/voiceCaptionIndex";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import {
@@ -1404,6 +1406,45 @@ function TranscriptionTest(props: {
   );
 }
 
+function CaptionImport() {
+  const gt = useGT();
+  const picker = useRef<HTMLInputElement>(null);
+  const environmentId = usePrimaryEnvironmentId();
+  if (!environmentId) return null;
+  return (
+    <>
+      <input
+        hidden
+        type="file"
+        accept=".json"
+        ref={picker}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (!file) return;
+          void importCaptions(file, environmentId).then(
+            (count) =>
+              toastManager.add({
+                type: "success",
+                title: gt`New captions imported (${{ count }})`,
+              }),
+            () =>
+              toastManager.add({
+                type: "error",
+                title: gt`Could not import captions. Choose a caption file for this environment.`,
+              }),
+          );
+        }}
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => picker.current?.click()}
+      >{gt`Import captions`}</Button>
+    </>
+  );
+}
+
 export function VoiceSettingsPanel() {
   const [rawAudio, setRawAudio] = useRawAudioChoice();
   const [captions, setCaptions] = useVoiceCaptions();
@@ -1839,22 +1880,25 @@ export function VoiceSettingsPanel() {
               ? gt`Choose a dictation model on this device to caption raw audio.`
               : model?.state === "missing-model"
                 ? gt`Download the selected model to caption raw audio.`
-                : gt`Show a transcript below each new raw audio message. Captions stay on this device and aren’t sent to the agent.`
+                : gt`Automatically caption recordings, including those sent from your phone. Captions are searchable only on this device and aren’t sent to the agent.`
           }
           control={
-            <Switch
-              aria-label={gt`Transcribe raw audio locally`}
-              checked={captions}
-              disabled={!captions && !canCaption}
-              onCheckedChange={(enabled) => {
-                if (enabled && destination.localDefaultEnvironmentId)
-                  chooseAudioDestination({
-                    kind: "environment",
-                    environmentId: destination.localDefaultEnvironmentId,
-                  });
-                setCaptions(enabled);
-              }}
-            />
+            <div className="flex items-center gap-2">
+              {captions && <CaptionImport />}
+              <Switch
+                aria-label={gt`Transcribe raw audio locally`}
+                checked={captions}
+                disabled={!captions && !canCaption}
+                onCheckedChange={(enabled) => {
+                  if (enabled && destination.localDefaultEnvironmentId)
+                    chooseAudioDestination({
+                      kind: "environment",
+                      environmentId: destination.localDefaultEnvironmentId,
+                    });
+                  setCaptions(enabled);
+                }}
+              />
+            </div>
           }
         />
         <AdvancedSettings targetIds={advancedTargetIds} keepsState>

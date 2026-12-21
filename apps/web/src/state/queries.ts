@@ -40,6 +40,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
 import type { MessageResolver } from "../i18n/messages";
+import { useCaptionIndex } from "../speech/voiceCaptionIndex";
+import { withCaptionMatches } from "../speech/voiceCaptionSearch";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useFilesystemReadAccess } from "./filesystem";
 import { orchestrationEnvironment } from "./orchestration";
@@ -218,8 +220,15 @@ export function useThreadSearch(
     };
   }, [settleDelayMs, shownKey]);
   const isSettled = shownKey !== null && settledKey === shownKey;
+  const captions = useCaptionIndex(visible.query !== "" && !scope.titlesOnly);
   return {
-    matches: visible.matches,
+    matches: withCaptionMatches(
+      visible.matches,
+      captions,
+      visible.query,
+      scopedEnvironmentIds,
+      scope,
+    ),
     query: visible.query,
     isPending,
     isSettled,

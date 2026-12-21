@@ -242,7 +242,9 @@ export function useThreadFindOpen(thread: ScopedThreadRef | null, enabled: boole
  * ("sidebar" in "fix sidebar"), written as the snippet writes it ("Café").
  */
 export function findForMessageMatch(
-  match: Pick<OrchestrationThreadSearchMatch, "snippet" | "messageId" | "quality">,
+  match: Pick<OrchestrationThreadSearchMatch, "snippet" | "messageId" | "quality"> & {
+    readonly localCaption?: true;
+  },
   query: string,
 ): PendingThreadFind {
   const { snippet, messageId, quality } = match;
@@ -259,6 +261,11 @@ export function findForMessageMatch(
     words.find((range) => isMessageWordAt(snippet, range)) ??
     words.find((range) => isMessageWordStartAt(snippet, range)) ??
     words[0];
+  if (shown && match.localCaption)
+    return {
+      query: snippet.slice(shown.start, shown.end),
+      ...(messageId ? { start: { entryId: messageId, occurrence: 0 } } : {}),
+    };
   if (!shown)
     return { query: word, ...(messageId ? { start: { entryId: messageId, occurrence: 0 } } : {}) };
   return {

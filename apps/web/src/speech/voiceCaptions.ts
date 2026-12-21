@@ -10,47 +10,27 @@ import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCaptionGrant } from "./voiceConsent";
 import type { VoiceRecordingContext } from "./voiceInputSession";
 
+import {
+  savedCaption,
+  storeCaption,
+  voiceCaptionKey,
+  type CaptionLocation,
+} from "./voiceCaptionIndex";
+
+export { voiceCaptionKey };
+
 type CaptionJob = {
   readonly transcriber: PreparedConnection | "apple";
   readonly grantId: string;
   readonly captionGrant: string;
   readonly samples: Float32Array;
-  readonly context: VoiceRecordingContext;
+  readonly context: Pick<VoiceRecordingContext, "clientSettings" | "projectWords" | "projectName">;
 };
 
 // A discarded draft must leave no transcript on disk. Only sending binds its File to a message.
 const drafts = new WeakMap<File, Promise<string | null>>();
 const pending = new Map<string, Promise<string | null>>();
 let queue = Promise.resolve();
-
-export function voiceCaptionKey(environmentId: string, contextId: string) {
-  return JSON.stringify([environmentId, contextId]);
-}
-
-async function storedCaption(key: string, text?: string): Promise<string | null> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("t3code:voice-captions", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("captions");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try {
-    const tx = db.transaction("captions", text === undefined ? "readonly" : "readwrite");
-    const store = tx.objectStore("captions");
-    const request = text === undefined ? store.get(key) : store.put(text, key);
-    return await new Promise<string | null>((resolve, reject) => {
-      tx.oncomplete = () =>
-        resolve(text ?? (typeof request.result === "string" ? request.result : null));
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-export function readVoiceCaption(key: string) {
-  return pending.get(key) ?? storedCaption(key).catch(() => null);
-}
 
 async function transcribe(job: CaptionJob) {
   const { transcriber, samples, context, grantId, captionGrant } = job;
@@ -115,7 +95,48 @@ export function saveVoiceCaption(
   if (pending.has(key)) return;
   pending.set(key, result);
   void result.then(async (text) => {
-    if (text) await storedCaption(key, text).catch(() => null);
+    if (text) await storeCaption(key, text);
     pending.delete(key);
   });
+}
+
+const indexing = new Set<string>();
+
+export async function indexRecording(
+  location: CaptionLocation,
+  job: Omit<CaptionJob, "samples"> | null,
+  readSamples: () => Promise<Float32Array | null>,
+) {
+  const key = voiceCaptionKey(location.environmentId, location.recordingId);
+  if (indexing.has(key)) return;
+  indexing.add(key);
+  try {
+    const existing = await savedCaption(key);
+    if (
+      typeof existing === "object" &&
+      existing.messageId === location.messageId &&
+      existing.runId === location.runId &&
+      existing.threadId === location.threadId &&
+      existing.projectId === location.projectId
+    )
+      return;
+    let text = typeof existing === "string" ? existing : existing?.text;
+    const sending = pending.get(key);
+    if (!text && sending) text = (await sending) ?? undefined;
+    if (!text && job && !sending) {
+      const result = queue
+        .then(async () => {
+          if (readCaptionGrant() !== job.captionGrant || !bindAudioGrant(job.grantId)())
+            return null;
+          const samples = await readSamples();
+          return samples ? transcribe({ ...job, samples }) : null;
+        })
+        .catch(() => null);
+      queue = result.then(() => {});
+      text = (await result)?.trim();
+    }
+    if (text) await storeCaption(key, { ...location, text });
+  } finally {
+    indexing.delete(key);
+  }
 }

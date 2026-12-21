@@ -1,5 +1,6 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
+import { IncomingVoiceCaptions } from "../speech/useThreadVoiceCaptions";
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -25,6 +26,9 @@ function ChatRouteLayout() {
         <Outlet />
       )}
       {modalOpen ? <Outlet /> : null}
+      <IncomingVoiceCaptions
+        active={shownTarget?.kind === "server" ? shownTarget.threadRef : null}
+      />
       <GlobalVoiceInputIndicator hidden={modalOpen} />
     </>
   );
