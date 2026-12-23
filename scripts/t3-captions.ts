@@ -18,6 +18,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { checkCaptionSources, pickAgent, repairCaptionConflicts } from "./lib/caption-repair.ts";
 
 // Pin both ends so later changes on the fork cannot leak into the Nightly patch.
 const base = "e6cb4d2b65827c6501f672e31905e6acb7667c6a";
@@ -100,14 +101,20 @@ const run = Effect.fn("captions.run")(function* (
   if (Number(exit) !== 0) return yield* new CaptionBuildError({ message });
 });
 
-export const applyCaptionPatch = Effect.fn("captions.applyPatch")(function* (
+const patchPaths = (mobile: boolean) => [
+  "apps/web/src",
+  "packages/client-runtime/src",
+  "packages/contracts/src",
+  ...(mobile ? ["apps/server/src"] : []),
+];
+
+const writeCaptionPatch = Effect.fn("captions.writePatch")(function* (
   stage: string,
   version: string,
   mobile: boolean,
 ) {
   const repo = (yield* Path.Path).resolve(import.meta.dirname, "..");
-  const paths = ["apps/web/src", "packages/client-runtime/src", "packages/contracts/src"];
-  if (mobile) paths.push("apps/server/src");
+  const paths = patchPaths(mobile);
   const patch = (yield* Path.Path).join(stage, "captions.patch");
   const build = Number(version.split(".").at(-1));
   // The speech hook changed in 6444. The composer started saving unsent recordings in 6465.
@@ -144,6 +151,18 @@ export const applyCaptionPatch = Effect.fn("captions.applyPatch")(function* (
     yield* diff(legacyBase, legacyCaptions, [composer], patch + ".composer");
     patches.push(patch + ".composer");
   }
+  return patches;
+});
+
+export const applyCaptionPatch = Effect.fn("captions.applyPatch")(function* (
+  stage: string,
+  version: string,
+  mobile: boolean,
+  patches: string[],
+  choose: ReturnType<typeof pickAgent>,
+) {
+  const repo = (yield* Path.Path).resolve(import.meta.dirname, "..");
+  const paths = patchPaths(mobile);
   const failure =
     "The captions patch needs updating for " + version + ". Your existing build was left in place.";
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -173,7 +192,45 @@ export const applyCaptionPatch = Effect.fn("captions.applyPatch")(function* (
     "core.autocrlf=false",
   ];
   yield* run(stage, "git", [...index, "add", "-f", "--", ...paths], failure);
-  yield* run(stage, "git", [...index, "apply", "--3way", "--quiet", ...patches], failure);
+  const merge = yield* resolveSpawnCommand("git", [
+    ...index,
+    "-c",
+    "merge.conflictStyle=diff3",
+    "apply",
+    "--3way",
+    "--quiet",
+    ...patches,
+  ]);
+  const status = Number(
+    yield* spawner.exitCode(
+      ChildProcess.make(merge.command, merge.args, {
+        cwd: stage,
+        shell: merge.shell,
+        stderr: "inherit",
+      }),
+    ),
+  );
+  if (status === 0) return;
+  if (status !== 1) return yield* new CaptionBuildError({ message: failure });
+  const unmerged = yield* resolveSpawnCommand("git", [
+    ...index,
+    "diff",
+    "--name-only",
+    "--diff-filter=U",
+    "-z",
+  ]);
+  const names = yield* spawner.string(
+    ChildProcess.make(unmerged.command, unmerged.args, { cwd: stage, shell: unmerged.shell }),
+  );
+  const files = names.split("\0").filter(Boolean);
+  if (
+    !files.length ||
+    files.some((name) => name.includes("..") || !paths.some((root) => name.startsWith(root + "/")))
+  )
+    return yield* new CaptionBuildError({ message: failure });
+  yield* repairCaptionConflicts(stage, version, files, choose);
+  yield* run(stage, "git", [...index, "add", "--", ...files], failure);
+  yield* run(stage, "git", [...index, "diff", "--cached", "--check", "--", ...files], failure);
 });
 
 // Ubuntu's Nightly AppArmor profile applies only to the installed executable.
@@ -392,13 +449,17 @@ export const buildCaptions = Effect.fn("captions.build")(function* (options: {
     ],
     "Could not extract Nightly source.",
   );
-  yield* applyCaptionPatch(stage, version, options.mobile === true).pipe(Effect.scoped);
+  const choose = yield* Effect.cached(pickAgent());
+  const mobile = options.mobile === true;
+  const patches = yield* writeCaptionPatch(stage, version, mobile);
+  yield* applyCaptionPatch(stage, version, mobile, patches, choose).pipe(Effect.scoped);
   yield* run(
     stage,
     "vp",
     ["install", "--frozen-lockfile", "--ignore-scripts", "--prefer-offline"],
     "Dependency installation failed.",
   );
+  yield* checkCaptionSources(stage, patches, choose);
   const web = path.join(stage, "apps", "web");
   const node = yield* HostProcess.ExecutablePath;
   yield* run(web, node, ["node_modules/vite-plus/bin/vp", "build"], "Frontend build failed.", {
@@ -468,6 +529,16 @@ const cli = Command.make(
             : "In View > Use Custom Frontend, select:\n" + folder,
         ),
       ),
+      Effect.catchTags({
+        CaptionRepairError: (error) =>
+          Console.error(error.message).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                process.exitCode = 1;
+              }),
+            ),
+          ),
+      }),
     ),
 );
 

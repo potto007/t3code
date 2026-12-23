@@ -23,7 +23,13 @@ The command reads the Nightly version from a standard desktop installation, down
 
 Save your draft. Open **View → Use Custom Frontend…**, paste the printed folder path and choose **Trust and Use** if you trust the code. Under **Settings → Voice**, select a local dictation model, then enable **Raw audio** and **Transcribe raw audio locally**. You can search the captions on this device, including captions for recordings sent from your phone.
 
-After each Nightly update, run `vp run t3-captions` again from the checkout. Keep the same folder selected. No dev server or scheduled job is needed. Use `--rebuild` to force a fresh build of the same version. If a newer release conflicts with the patch, the last working build stays in place. Choose **View → Restore Bundled Frontend** to use the stock UI.
+After each Nightly update, run `vp run t3-captions` again from the checkout. Keep the same folder selected. No dev server or scheduled job is needed. Use `--rebuild` to force a fresh build of the same version. Choose **View → Restore Bundled Frontend** to use the stock UI.
+
+### If Nightly changes break the patch
+
+Both builds try Git first. If conflicts remain or the patched files fail a source check, the terminal offers **1** for Claude Code, **2** for Codex, or **q** to cancel. Choose an installed CLI you’ve signed into. The selected provider receives the conflicting code or diagnostics and can inspect the downloaded source. One choice covers this build.
+
+The builder applies the suggestions in a temporary copy and checks the result before replacing your build. Cancelling or failing a check leaves your working build in place. The repair applies only to that build. A forced rebuild can ask again.
 
 If you previously cloned with `--depth 1`, run `git fetch --unshallow` and `git pull --ff-only` first. The command needs the caption commits in your local history.
 
@@ -130,4 +136,4 @@ Under **Settings → Voice**, select a local dictation model, download it if nee
 
 Anyone with mobile access to the thread can read the captions. The desktop sends a copy to its own server in memory for display and search. The original message and the audio sent to the model stay the same. The mobile app treats the caption as message text, so check the text before copying or resending a message.
 
-After an update, quit the patched copy, update the official Nightly, rerun `vp run t3-captions --mobile`, and use the same launcher. To go back, quit the patched copy and open Nightly normally.
+After an update, quit the patched copy, update the official Nightly, rerun `vp run t3-captions --mobile`, and use the same launcher. If prompted, [choose a repair agent or cancel](#if-nightly-changes-break-the-patch). To go back, quit the patched copy and open Nightly normally.

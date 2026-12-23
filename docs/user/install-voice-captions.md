@@ -42,7 +42,9 @@ npx --yes --package=node@26.14.0 --package=pnpm@12.26.0 -- pnpm install --frozen
 npx --yes --package=node@26.14.0 --package=pnpm@12.26.0 -- pnpm run t3-captions --mobile
 ```
 
-The builder detects the installed version, fetches the matching upstream tag, applies just the captions changes and checks that the production UI boots in Chromium. The mobile build also starts the packaged server with `--version`. If frontend detection fails, use `--nightly <exact-version>` from **About T3 Code**. The mobile build requires a detected installation. If a patch fails to apply, preserve the working build and report the version and conflicting files.
+The builder detects the installed version, fetches the matching upstream tag, applies the captions changes, checks the patched sources and verifies the production UI in Chromium. The mobile build also starts the packaged server with `--version`. If frontend detection fails, use `--nightly <exact-version>` from **About T3 Code**. The mobile build requires a detected installation.
+
+Run the build in an interactive terminal. If a patch conflict or source error triggers the [repair prompt](./custom-frontends.md#if-nightly-changes-break-the-patch), use the user's choice of **1** for Claude Code or **2** for Codex. The selected provider can read Nightly source and diagnostics. If the user declines, enter **q**. On failure, report the version and remaining errors. Keep the working build in place.
 
 ### 4. Verify and hand off
 
